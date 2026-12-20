@@ -170,6 +170,18 @@ describe('Blanket Run Full Backend Integration & Concurrency Suite (Scenarios 1-
     expect(dupRes.status).toBe(409);
     expect(dupRes.error?.code).toBe('EMAIL_EXISTS');
 
+    // 2b. Registration with blank optional phone string succeeds (UI empty input normalization)
+    const blankPhoneReg = await callApi<{ user: { email: string } }>(app, 'POST', '/api/v1/auth/register', {
+      body: {
+        email: 'blank.phone@donor.org',
+        password: 'WinterPass123!',
+        name: 'Blank Phone Donor',
+        phone: '',
+        role: 'DONOR',
+      },
+    });
+    expect(blankPhoneReg.status).toBe(201);
+
     // 3. Unauthorized API rejection (401)
     const unauth = await callApi(app, 'GET', '/api/v1/donations');
     expect(unauth.status).toBe(401);
@@ -210,6 +222,32 @@ describe('Blanket Run Full Backend Integration & Concurrency Suite (Scenarios 1-
       },
     });
     expect(unapprovedCreate.status).toBe(403);
+
+    // Admin cannot directly create donations or shelter requirements (admin verifies centres/shelters only)
+    const adminCreateDon = await callApi(app, 'POST', '/api/v1/donations', {
+      token: adminToken,
+      body: {
+        category: 'BLANKETS',
+        quantity: 10,
+        condition: 'NEW',
+        description: 'Admin test',
+        deliveryMethod: 'DROP_OFF',
+        centreId: 'ctr_fake',
+      },
+    });
+    expect(adminCreateDon.status).toBe(403);
+
+    const adminCreateReq = await callApi(app, 'POST', '/api/v1/requirements', {
+      token: adminToken,
+      body: {
+        shelterId: 'shl_fake',
+        category: 'BLANKETS',
+        requestedQty: 10,
+        urgency: 'HIGH',
+        requiredBy: new Date(Date.now() + 86400_000).toISOString(),
+      },
+    });
+    expect(adminCreateReq.status).toBe(403);
   });
 
   it('Scenarios 5-6: Doorstep pickup address management & GPS denial manual address fallback without fake coords', async () => {

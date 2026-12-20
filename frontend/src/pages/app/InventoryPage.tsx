@@ -13,6 +13,7 @@ import {
   ItemCategory,
   Paginated,
 } from '../../types/api';
+import { invalidateAllOperationalQueries, POLL_INTERVALS } from '../../utils/querySync';
 
 export function InventoryPage() {
   const { pushToast } = useToast();
@@ -27,16 +28,22 @@ export function InventoryPage() {
   const { data: invData, isLoading } = useQuery({
     queryKey: ['inventory'],
     queryFn: () => apiFetch<Paginated<InventoryItem>>('/inventory?limit=100'),
+    refetchInterval: POLL_INTERVALS.OPERATIONS,
+    refetchIntervalInBackground: false,
   });
 
   const { data: txData } = useQuery({
     queryKey: ['inventory-transactions'],
     queryFn: () => apiFetch<Paginated<InventoryTransaction>>('/inventory/transactions?limit=50'),
+    refetchInterval: POLL_INTERVALS.OPERATIONS,
+    refetchIntervalInBackground: false,
   });
 
   const { data: centresData } = useQuery({
     queryKey: ['centres-all'],
     queryFn: () => apiFetch<Paginated<CollectionCentre>>('/collection-centres?limit=50'),
+    refetchInterval: POLL_INTERVALS.OPERATIONS,
+    refetchIntervalInBackground: false,
   });
 
   const centreMap = new Map((centresData?.items ?? []).map((c) => [c.centreId, c.name]));
@@ -57,8 +64,7 @@ export function InventoryPage() {
       pushToast('success', 'Inventory adjustment recorded');
       setDamageOpen(false);
       setReason('');
-      void qc.invalidateQueries({ queryKey: ['inventory'] });
-      void qc.invalidateQueries({ queryKey: ['inventory-transactions'] });
+      invalidateAllOperationalQueries(qc);
     },
     onError: (err: Error) => pushToast('error', err.message),
   });

@@ -58,7 +58,9 @@ export class NotificationService {
 
   async markRead(userId: string, notificationId: string): Promise<NotificationEntity> {
     const list = await this.repo.listNotifications(userId, 100);
-    const target = list.items.find((n) => n.notificationId === notificationId);
+    const target = list.items.find(
+      (n) => n.notificationId === notificationId || n.createdAtNotifId === notificationId,
+    );
     if (!target) {
       throw new AppError(404, 'NOTIFICATION_NOT_FOUND', 'Notification not found');
     }

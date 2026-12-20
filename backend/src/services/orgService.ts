@@ -61,6 +61,16 @@ export class OrgService {
       requestId,
       createdAt: now,
     });
+
+    if (centre.verificationStatus === 'PENDING') {
+      await this.notifications.notifyAdmins({
+        eventId: `ctr_pending_${centre.centreId}`,
+        type: 'CENTRE_PENDING_VERIFICATION',
+        title: 'Collection centre awaiting verification',
+        message: `${centre.name} (${centre.location.city ?? centre.location.address}) was registered and awaits admin verification.`,
+        metadata: { centreId: centre.centreId },
+      });
+    }
     return centre;
   }
 
@@ -181,6 +191,16 @@ export class OrgService {
       requestId,
       createdAt: now,
     });
+
+    if (shelter.verificationStatus === 'PENDING') {
+      await this.notifications.notifyAdmins({
+        eventId: `shl_pending_${shelter.shelterId}`,
+        type: 'SHELTER_PENDING_VERIFICATION',
+        title: 'Shelter awaiting verification',
+        message: `${shelter.name} (${shelter.location.city ?? shelter.location.address}) was registered and awaits admin verification.`,
+        metadata: { shelterId: shelter.shelterId },
+      });
+    }
     return shelter;
   }
 

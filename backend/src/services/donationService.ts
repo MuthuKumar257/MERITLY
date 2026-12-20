@@ -16,11 +16,13 @@ import {
 } from '../types/domain.js';
 import { decryptOtpHint } from '../utils/crypto.js';
 import { NotificationService } from './notificationService.js';
+import { RequirementService } from './requirementService.js';
 
 export class DonationService {
   constructor(
     private readonly repo: BlanketRunRepository,
     private readonly notifications: NotificationService,
+    private readonly requirements?: RequirementService,
   ) {}
 
   async createDonation(
@@ -38,7 +40,7 @@ export class DonationService {
     },
     requestId: string,
   ): Promise<DonationEntity> {
-    if (actor.role !== 'DONOR' && actor.role !== 'ADMIN') {
+    if (actor.role !== 'DONOR') {
       throw new AppError(403, 'FORBIDDEN', 'Only donors can submit donation requests');
     }
 
@@ -67,7 +69,7 @@ export class DonationService {
     let resolvedPickupDetails = input.pickupDetails;
     if (!resolvedPickupDetails && input.addressId) {
       const saved = await this.repo.getAddressById(input.addressId);
-      if (!saved || (saved.userId !== actor.userId && actor.role !== 'ADMIN')) {
+      if (!saved || saved.userId !== actor.userId) {
         throw new AppError(403, 'FORBIDDEN', 'Selected address not found or not owned by you');
       }
       resolvedPickupDetails = {
@@ -313,13 +315,28 @@ export class DonationService {
       throw new AppError(409, 'ACTIVE_DELIVERY_EXISTS', 'Cannot cancel donation once pickup has started');
     }
 
+    // Release any reserved allocations & pending tasks atomically so shelter requirements & volunteers stay synchronized
+    const linkedAllocs = await this.repo.listAllocations({ donationId, limit: 50 });
+    for (const alloc of linkedAllocs.items) {
+      if (alloc.status === 'RESERVED' && this.requirements) {
+        await this.requirements.releaseAllocationReservation(
+          alloc.allocationId,
+          actor,
+          reason ?? 'Donation cancelled before pickup',
+          requestId,
+          'CANCELLED',
+        );
+      }
+    }
+
+    const latestDonation = (await this.repo.getDonation(donationId)) ?? donation;
     const now = new Date().toISOString();
-    donation.status = 'CANCELLED';
-    donation.reservedPledgedQty = 0;
-    donation.rejectionReason = reason ?? 'Cancelled by donor';
-    donation.updatedAt = now;
-    donation.version += 1;
-    await this.repo.putDonation(donation);
+    latestDonation.status = 'CANCELLED';
+    latestDonation.reservedPledgedQty = 0;
+    latestDonation.rejectionReason = reason ?? 'Cancelled by donor';
+    latestDonation.updatedAt = now;
+    latestDonation.version += 1;
+    await this.repo.putDonation(latestDonation);
 
     await this.repo.putAuditLog({
       logPartition: 'AUDIT#ALL',
@@ -335,7 +352,7 @@ export class DonationService {
       createdAt: now,
     });
 
-    return donation;
+    return latestDonation;
   }
 
   async handleVerificationAction(

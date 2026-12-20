@@ -3,16 +3,21 @@ import { Link } from 'react-router-dom';
 import {
   ArrowRight,
   CheckCircle2,
+  Code2,
+  ExternalLink,
   Lock,
+  Mail,
   PackageCheck,
   ShieldCheck,
   Snowflake,
   Sparkles,
+  Users,
 } from 'lucide-react';
 import { Button, Card, SkeletonCard } from '../../components/ui';
 import { PublicLayout } from '../../layouts/PublicLayout';
 import { apiFetch } from '../../services/api';
 import { ITEM_CATEGORY_LABELS, ItemCategory, PublicImpactSummary } from '../../types/api';
+import { POLL_INTERVALS } from '../../utils/querySync';
 
 const CATEGORIES: Array<{ key: ItemCategory; desc: string; tip: string }> = [
   { key: 'BLANKETS', desc: 'Thermal fleece, wool, and heavy quilted blankets.', tip: 'Clean, dry, folded in bundles of 5–10.' },
@@ -103,15 +108,46 @@ export function LandingPage() {
 }
 
 export function AboutPage() {
+  const developers = [
+    {
+      name: 'Nagu Ganesh VR',
+      role: 'Team Lead',
+      title: 'Software Developer · Computer Science Undergraduate',
+      education: 'B.E. Computer Science & Engineering, Dr. N. G. P. iTech (2028)',
+      bio: 'Leads architecture, full-stack workflows, and backend problem-solving across Java, Python, SQL/MySQL, DSA, and NLP preprocessing systems (TokenTrim, AI Sign Language to Text Conversion).',
+      skills: ['Java', 'Python', 'SQL / MySQL', 'JavaScript', 'DSA & OOP'],
+      links: [
+        { label: 'GitHub', href: 'https://github.com/vrnaguganesh', external: true },
+        { label: 'LinkedIn', href: 'https://www.linkedin.com/in/nagu-ganesh-vr-762669371/', external: true },
+        { label: 'vrnaguganesh@gmail.com', href: 'mailto:vrnaguganesh@gmail.com', external: false },
+      ],
+    },
+    {
+      name: 'Muthu Kumar M',
+      role: 'Second Member',
+      title: 'Full Stack Developer · Computer Science Undergraduate',
+      education: 'B.E. Computer Science & Engineering, Dr. N.G.P. Institute of Technology (2028)',
+      bio: 'Builds end-to-end web and mobile systems with React, Node.js, TypeScript, Python, Django, FastAPI, and cloud deployments (TokTrim, Alumnyx, CodeExam, CashFlow AI, Kitchen Manager).',
+      skills: ['React & Node.js', 'Python / FastAPI', 'Django', 'Java & Rust', 'SQL / Cloud'],
+      links: [
+        { label: 'Portfolio', href: 'https://muthukumar725.vercel.app', external: true },
+        { label: 'muthukumar82508@gmail.com', href: 'mailto:muthukumar82508@gmail.com', external: false },
+      ],
+    },
+  ];
+
   return (
     <PublicLayout>
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-14 space-y-8">
-        <h1 className="text-3xl font-bold">About Meritly</h1>
-        <p className="text-base text-stone-600 dark:text-stone-300 leading-relaxed">
-          Winter relief efforts often suffer from fragmented pickups, uneven shelter supply, duplicate volunteer
-          claims, and inaccurate inventory counts. Meritly solves these operational gaps using atomic cloud
-          transactions and deterministic priority allocation.
-        </p>
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-14 space-y-10">
+        <div>
+          <h1 className="text-3xl font-bold">About Meritly</h1>
+          <p className="mt-3 text-base text-stone-600 dark:text-stone-300 leading-relaxed">
+            Winter relief efforts often suffer from fragmented pickups, uneven shelter supply, duplicate volunteer
+            claims, and inaccurate inventory counts. Meritly solves these operational gaps using atomic cloud
+            transactions and deterministic priority allocation.
+          </p>
+        </div>
+
         <div className="grid sm:grid-cols-2 gap-4">
           <Card className="p-5">
             <h2 className="font-semibold text-base text-forest-700 dark:text-forest-300">Problems Solved</h2>
@@ -133,6 +169,77 @@ export function AboutPage() {
             </ul>
           </Card>
         </div>
+
+        <section className="pt-2 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-forest-50 dark:bg-forest-900/60 border border-forest-200 dark:border-forest-700 px-3 py-1 text-xs font-semibold text-forest-700 dark:text-forest-200">
+                <Users className="w-3.5 h-3.5 text-amberwarm-500" />
+                Velvin Developers
+              </span>
+              <h2 className="mt-2.5 text-2xl font-bold text-stone-900 dark:text-white">
+                About the Developers
+              </h2>
+              <p className="mt-1 text-sm text-stone-600 dark:text-stone-400">
+                Built by <span className="font-semibold text-stone-800 dark:text-stone-200">Velvin Developers</span> to make humanitarian winter logistics transparent, reliable, and fair.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-5">
+            {developers.map((dev) => (
+              <Card key={dev.name} className="p-6 flex flex-col justify-between space-y-4">
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h3 className="text-lg font-bold text-stone-900 dark:text-white">{dev.name}</h3>
+                      <p className="text-xs font-medium text-forest-700 dark:text-forest-300 mt-0.5">
+                        {dev.title}
+                      </p>
+                    </div>
+                    <span className="shrink-0 rounded-full bg-amberwarm-100 dark:bg-amberwarm-900/40 text-amberwarm-800 dark:text-amberwarm-200 border border-amberwarm-200 dark:border-amberwarm-700/60 px-2.5 py-0.5 text-xs font-semibold">
+                      {dev.role}
+                    </span>
+                  </div>
+
+                  <p className="text-xs text-stone-500 dark:text-stone-400">{dev.education}</p>
+                  <p className="text-sm text-stone-600 dark:text-stone-300 leading-relaxed">{dev.bio}</p>
+
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {dev.skills.map((skill) => (
+                      <span
+                        key={skill}
+                        className="inline-flex items-center gap-1 rounded-lg bg-cream-100 dark:bg-stone-800 border border-cream-300 dark:border-stone-700 px-2 py-0.5 text-xs text-stone-700 dark:text-stone-300"
+                      >
+                        <Code2 className="w-3 h-3 text-forest-600 dark:text-forest-400" />
+                        {skill}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="pt-3 border-t border-cream-200 dark:border-stone-800 flex flex-wrap gap-3">
+                  {dev.links.map((link) => (
+                    <a
+                      key={link.label}
+                      href={link.href}
+                      target={link.external ? '_blank' : undefined}
+                      rel={link.external ? 'noreferrer noopener' : undefined}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-forest-700 dark:text-forest-300 hover:underline"
+                    >
+                      {link.external ? (
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      ) : (
+                        <Mail className="w-3.5 h-3.5" />
+                      )}
+                      {link.label}
+                    </a>
+                  ))}
+                </div>
+              </Card>
+            ))}
+          </div>
+        </section>
       </div>
     </PublicLayout>
   );
@@ -202,6 +309,8 @@ export function ImpactPage() {
   const { data, isLoading, error } = useQuery({
     queryKey: ['public-impact'],
     queryFn: () => apiFetch<PublicImpactSummary>('/public/impact'),
+    refetchInterval: POLL_INTERVALS.ANALYTICS,
+    refetchIntervalInBackground: false,
   });
 
   return (

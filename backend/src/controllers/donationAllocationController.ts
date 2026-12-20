@@ -30,7 +30,7 @@ export class DonationAllocationController {
   }
 
   async createDonation(req: HttpRequest): Promise<HttpResponse> {
-    assertRoles(req.user!, ['DONOR', 'ADMIN']);
+    assertRoles(req.user!, ['DONOR']);
     const input = createDonationSchema.parse(req.body ?? {});
     const donation = await this.app.donations.createDonation(req.user!, input, req.requestId);
     return okResponse(201, donation, req.requestId);

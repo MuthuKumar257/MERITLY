@@ -22,6 +22,7 @@ import {
   Paginated,
   Shelter,
 } from '../../types/api';
+import { POLL_INTERVALS } from '../../utils/querySync';
 
 export function AnalyticsPage() {
   const [category, setCategory] = useState('');
@@ -39,16 +40,22 @@ export function AnalyticsPage() {
   const { data, isLoading } = useQuery({
     queryKey: ['analytics-summary', category, centreId, shelterId],
     queryFn: () => apiFetch<AnalyticsSummary>(`/analytics/summary${queryStr}`),
+    refetchInterval: POLL_INTERVALS.ANALYTICS,
+    refetchIntervalInBackground: false,
   });
 
   const { data: centres } = useQuery({
     queryKey: ['analytics-centres'],
     queryFn: () => apiFetch<Paginated<CollectionCentre>>('/collection-centres?limit=50'),
+    refetchInterval: POLL_INTERVALS.OPERATIONS,
+    refetchIntervalInBackground: false,
   });
 
   const { data: shelters } = useQuery({
     queryKey: ['analytics-shelters'],
     queryFn: () => apiFetch<Paginated<Shelter>>('/shelters?limit=50'),
+    refetchInterval: POLL_INTERVALS.OPERATIONS,
+    refetchIntervalInBackground: false,
   });
 
   return (

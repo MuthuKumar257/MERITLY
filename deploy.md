@@ -10,13 +10,13 @@ This guide covers deploying **Meritly** (`blanket-run/`) to AWS using strictly t
 flowchart LR
     Client["End Users (Donors, Volunteers, Centre & Shelter Managers, Admin)"] -->|"HTTPS (React + Vite SPA)"| Amplify["AWS Amplify Hosting"]
     Amplify -->|"HTTPS JSON + Bearer JWT"| FuncURL["AWS Lambda Function URL (HTTPS, Restricted CORS)"]
-    FuncURL -->|"Invokes"| Lambda["AWS Lambda (blanket-run-api, Node.js 22, x86_64)"]
-    Lambda -->|"AWS SDK v3 (TransactWriteItems, Conditional Writes, GSI Queries)"| DDB["Amazon DynamoDB (16 blanket-prod-* Tables)"]
+    FuncURL -->|"Invokes"| Lambda["AWS Lambda (meritly-prod-api, Node.js 22, x86_64)"]
+    Lambda -->|"AWS SDK v3 (TransactWriteItems, Conditional Writes, GSI Queries)"| DDB["Amazon DynamoDB (16 meritly-prod-* Tables)"]
 ```
 
-- **Frontend Hosting:** AWS Amplify Hosting (`amplify.yml`, `appRoot: frontend`, output `dist`).
-- **Backend API:** AWS Lambda (`blanket-run-api`, `index.handler` from `backend/dist/index.mjs` inside `backend/dist/function.zip`) exposed via Lambda Function URL.
-- **Database:** Amazon DynamoDB on-demand (`PAY_PER_REQUEST`) across 16 tables prefixed by `TABLE_PREFIX` (e.g., `blanket-prod-`).
+- **Frontend Hosting:** AWS Amplify Hosting (`amplify.yml`, `appRoot: frontend`, output `dist`, App ID `d2rv31ji34ohbs`, URL `https://main.d2rv31ji34ohbs.amplifyapp.com`).
+- **Backend API:** AWS Lambda (`meritly-prod-api`, `index.handler` from `backend/dist/index.mjs` inside `backend/dist/function.zip`) exposed via Lambda Function URL (`https://mhyel342bnfsum4yqzzbrs3fnq0yduih.lambda-url.ap-south-1.on.aws/`).
+- **Database:** Amazon DynamoDB on-demand (`PAY_PER_REQUEST`) across 16 tables prefixed by `TABLE_PREFIX` (`meritly-prod-`).
 - **No other AWS application services** (no Cognito, API Gateway, S3, SNS, SES, EventBridge, Location Service, or Bedrock) are provisioned.
 
 ---
@@ -51,18 +51,18 @@ curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip
 unzip awscliv2.zip && sudo ./aws/install
 ```
 
-**Recommended Region:** `ap-south-1` (Mumbai) or any single region used consistently across DynamoDB, Lambda, and Amplify.
+**Active Production Region:** `ap-south-1` (Mumbai) — used consistently across DynamoDB, IAM, Lambda, and Amplify Hosting.
 
 ---
 
 ## 3. AWS Authentication
 
-Prefer **AWS IAM Identity Center (SSO)** or short-lived federated credentials instead of creating long-lived IAM user or root access keys. Never create or use AWS root access keys.
+Use AWS CLI `aws login` (for the new AWS experience) or **AWS IAM Identity Center (SSO)** instead of creating long-lived IAM user or root access keys. Never create or use AWS root access keys.
 
 ```bash
 aws --version
-aws configure sso          # Recommended: IAM Identity Center login
-aws sts get-caller-identity
+aws login --region ap-south-1 --profile meritly   # Or: aws configure sso
+aws sts get-caller-identity --profile meritly
 ```
 
 ---
@@ -72,51 +72,52 @@ aws sts get-caller-identity
 Meritly uses **16 DynamoDB tables** provisioned with `PAY_PER_REQUEST` (on-demand) billing, server-side encryption at rest (`SSESpecification`), deletion protection (for production), and Point-in-Time Recovery (PITR for production).
 
 ### Environment Prefixes
-- **Development:** `blanket-dev-`
-- **Testing:** `blanket-test-`
-- **Production:** `blanket-prod-`
+- **Development:** `meritly-dev-`
+- **Testing:** `meritly-test-`
+- **Production:** `meritly-prod-`
 
 Integration tests in `backend/tests/integration/allScenarios.test.ts` refuse to run if `TABLE_PREFIX` contains `prod`.
 
-### Table Inventory (`TABLE_PREFIX=blanket-prod-`)
+### Table Inventory (`TABLE_PREFIX=meritly-prod-`)
 
 | Table Name | Partition Key (`S`) | Sort Key (`S`) | Global Secondary Indexes | TTL Attribute | Purpose |
 |---|---|---|---|---|---|
-| `blanket-prod-users` | `userId` | — | `by-role` (`role` / `approvalStatusCreatedAt`) | — | User profiles, bcrypt hashes, roles, approval status |
-| `blanket-prod-email-index` | `email` | — | — | — | Atomic unique email reservation via `TransactWriteItems` |
-| `blanket-prod-sessions` | `sessionId` | — | `by-user` (`userId` / `createdAt`) | `expiresAtEpoch` | Hashed refresh tokens & revocation state |
-| `blanket-prod-addresses` | `userId` | `addressId` | `by-addressId` (`addressId`) | — | Donor saved doorstep pickup addresses |
-| `blanket-prod-donations` | `donationId` | — | `by-donor`, `by-centre`, `by-all` | — | Pledged & verified donations + schedules |
-| `blanket-prod-shelters` | `shelterId` | — | `by-manager`, `by-status`, `by-all` | — | Shelter profiles & verification status |
-| `blanket-prod-centres` | `centreId` | — | `by-manager`, `by-status`, `by-all` | — | Collection centre profiles & verification |
-| `blanket-prod-requirements` | `requirementId` | — | `by-shelter`, `by-active`, `by-all` | — | Shelter item needs, urgency, outstanding counts |
-| `blanket-prod-inventory` | `centreId` | `category` | `by-category`, `by-all` | — | Conserved physical stock balances |
-| `blanket-prod-allocations` | `allocationId` | — | `by-requirement`, `by-donation`, `by-centre`, `by-all` | — | Priority allocations, breakdowns & expiry |
-| `blanket-prod-deliveries` | `taskId` | — | `by-status`, `by-volunteer`, `by-shelter`, `by-donation`, `by-all` | — | Volunteer delivery tasks & OTP hashes |
-| `blanket-prod-transactions` | `ledgerKey` | `createdAtTxId` | `by-category`, `by-all` | — | Append-only inventory mutation ledger |
-| `blanket-prod-notifications` | `userId` | `createdAtNotifId` | — | — | In-app notifications per user |
-| `blanket-prod-audit-logs` | `logPartition` | `createdAtAuditId` | `by-actor` (`actorId` / `createdAtAuditId`) | — | Security & administrative audit trail |
-| `blanket-prod-idempotency` | `idempKey` | — | — | `ttl` | Replay/duplicate mutation protection |
-| `blanket-prod-settings` | `settingKey` | — | — | — | Configurable allocation weights |
+| `meritly-prod-users` | `userId` | — | `by-role` (`role` / `approvalStatusCreatedAt`) | — | User profiles, bcrypt hashes, roles, approval status |
+| `meritly-prod-email-index` | `email` | — | — | — | Atomic unique email reservation via `TransactWriteItems` |
+| `meritly-prod-sessions` | `sessionId` | — | `by-user` (`userId` / `createdAt`) | `expiresAtEpoch` | Hashed refresh tokens & revocation state |
+| `meritly-prod-addresses` | `userId` | `addressId` | `by-addressId` (`addressId`) | — | Donor saved doorstep pickup addresses |
+| `meritly-prod-donations` | `donationId` | — | `by-donor`, `by-centre`, `by-all` | — | Pledged & verified donations + schedules |
+| `meritly-prod-shelters` | `shelterId` | — | `by-manager`, `by-status`, `by-all` | — | Shelter profiles & verification status |
+| `meritly-prod-centres` | `centreId` | — | `by-manager`, `by-status`, `by-all` | — | Collection centre profiles & verification |
+| `meritly-prod-requirements` | `requirementId` | — | `by-shelter`, `by-active`, `by-all` | — | Shelter item needs, urgency, outstanding counts |
+| `meritly-prod-inventory` | `centreId` | `category` | `by-category`, `by-all` | — | Conserved physical stock balances |
+| `meritly-prod-allocations` | `allocationId` | — | `by-requirement`, `by-donation`, `by-centre`, `by-all` | — | Priority allocations, breakdowns & expiry |
+| `meritly-prod-deliveries` | `taskId` | — | `by-status`, `by-volunteer`, `by-shelter`, `by-donation`, `by-all` | — | Volunteer delivery tasks & OTP hashes |
+| `meritly-prod-transactions` | `ledgerKey` | `createdAtTxId` | `by-category`, `by-all` | — | Append-only inventory mutation ledger |
+| `meritly-prod-notifications` | `userId` | `createdAtNotifId` | — | — | In-app notifications per user |
+| `meritly-prod-audit-logs` | `logPartition` | `createdAtAuditId` | `by-actor` (`actorId` / `createdAtAuditId`) | — | Security & administrative audit trail |
+| `meritly-prod-idempotency` | `idempKey` | — | — | `ttl` | Replay/duplicate mutation protection |
+| `meritly-prod-settings` | `settingKey` | — | — | — | Configurable allocation weights |
 
 ### Initialize Production Tables
 
 **PowerShell:**
 ```powershell
+$env:AWS_PROFILE="meritly"
 $env:AWS_REGION="ap-south-1"
-$env:TABLE_PREFIX="blanket-prod-"
+$env:TABLE_PREFIX="meritly-prod-"
 node scripts/create-tables.mjs
 ```
 
 **Ubuntu (bash):**
 ```bash
-AWS_REGION=ap-south-1 TABLE_PREFIX=blanket-prod- node scripts/create-tables.mjs
+AWS_PROFILE=meritly AWS_REGION=ap-south-1 TABLE_PREFIX=meritly-prod- node scripts/create-tables.mjs
 ```
 
 Verify table statuses:
 ```bash
-aws dynamodb list-tables --region ap-south-1 --output table
-aws dynamodb describe-table --table-name blanket-prod-users --region ap-south-1 --query "Table.[TableStatus,DeletionProtectionEnabled]"
+aws dynamodb list-tables --region ap-south-1 --profile meritly --output table
+aws dynamodb describe-table --table-name meritly-prod-users --region ap-south-1 --profile meritly --query "Table.[TableStatus,DeletionProtectionEnabled]"
 ```
 
 ---
@@ -125,18 +126,16 @@ aws dynamodb describe-table --table-name blanket-prod-users --region ap-south-1 
 
 If migrating an existing environment, inspect for legacy test or demonstration records using `scripts/cleanup-test-data.mjs`. It defaults to **dry-run mode**, uses paginated scans with throttling backoff, identifies records strictly via explicit test/demo identifiers (`isDemoData === true`, `usr_demo_*`, `ctr_demo_*`, `shl_demo_*`, `adr_demo_*`, `test_*`) and their dependency links, and never prints passwords, hashes, tokens, OTPs, or private addresses.
 
-> **Backup Warning:** Confirm Point-in-Time Recovery (PITR) is active (`aws dynamodb describe-continuous-backups --table-name blanket-prod-users`) before executing any `--confirm` deletion so you can recover from accidental data loss. Never truncate production tables.
+> **Backup Warning:** Confirm Point-in-Time Recovery (PITR) is active (`aws dynamodb describe-continuous-backups --table-name meritly-prod-users --region ap-south-1 --profile meritly`) before executing any `--confirm` deletion so you can recover from accidental data loss. Never truncate production tables.
 
 **Dry-run (safe inspection):**
 ```powershell
-$env:AWS_REGION="ap-south-1"
-$env:TABLE_PREFIX="blanket-prod-"
-node scripts/cleanup-test-data.mjs
+node scripts/cleanup-test-data.mjs --profile meritly --region ap-south-1 --prefix meritly-prod-
 ```
 
 **Execute deletion after reviewing the dry-run summary:**
 ```powershell
-node scripts/cleanup-test-data.mjs --confirm
+node scripts/cleanup-test-data.mjs --profile meritly --region ap-south-1 --prefix meritly-prod- --confirm
 ```
 
 ---
@@ -147,16 +146,16 @@ A fresh production deployment contains zero accounts. Initialize the single admi
 
 **PowerShell / Ubuntu:**
 ```bash
-AWS_REGION=ap-south-1 TABLE_PREFIX=blanket-prod- node scripts/create-admin.mjs
+node scripts/create-admin.mjs --profile meritly --region ap-south-1 --prefix meritly-prod-
 ```
 
-The script prevents duplicate administrators by checking `by-role` (`ADMIN`) and executes an atomic `TransactWriteCommand` across `blanket-prod-email-index` and `blanket-prod-users`. Do not store or hardcode administrator credentials in files.
+The script prevents duplicate administrators by checking `by-role` (`ADMIN`) and executes an atomic `TransactWriteCommand` across `meritly-prod-email-index` and `meritly-prod-users`. Do not store or hardcode administrator credentials in files.
 
 ---
 
 ## 7. Lambda Execution Role
 
-Create `blanket-run-lambda-role` (automatically created/synced by `scripts/deploy-lambda.mjs`, or created manually below).
+Create `meritly-prod-lambda-role` (automatically created/synced by `scripts/deploy-lambda.mjs`, or created manually below).
 
 **Trust Policy (`trust-policy.json`):**
 ```json
@@ -188,27 +187,28 @@ Create `blanket-run-lambda-role` (automatically created/synced by `scripts/deplo
         "dynamodb:ConditionCheckItem"
       ],
       "Resource": [
-        "arn:aws:dynamodb:<REGION>:<ACCOUNT_ID>:table/blanket-prod-*",
-        "arn:aws:dynamodb:<REGION>:<ACCOUNT_ID>:table/blanket-prod-*/index/*"
+        "arn:aws:dynamodb:<REGION>:<ACCOUNT_ID>:table/meritly-prod-*",
+        "arn:aws:dynamodb:<REGION>:<ACCOUNT_ID>:table/meritly-prod-*/index/*"
       ]
     }
   ]
 }
 ```
 
-Attach `arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole` for Lambda CloudWatch execution logs.
+Attach `arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole` for Lambda CloudWatch execution logs (14-day retention configured by `deploy-lambda.mjs`).
 
 ---
 
 ## 8. Lambda Creation
 
-- **Function Name:** `blanket-run-api`
+- **Function Name:** `meritly-prod-api`
 - **Runtime:** `nodejs22.x`
 - **Handler:** `index.handler`
 - **Architecture:** `x86_64`
 - **Memory:** `512` MB
 - **Timeout:** `30` seconds
-- **Execution Role:** `blanket-run-lambda-role`
+- **Execution Role:** `meritly-prod-lambda-role`
+- **Live Function URL:** `https://mhyel342bnfsum4yqzzbrs3fnq0yduih.lambda-url.ap-south-1.on.aws/`
 
 See Section 9 for the automated build, ZIP packaging, Lambda create/update, and Function URL provisioning script.
 
@@ -216,14 +216,9 @@ See Section 9 for the automated build, ZIP packaging, Lambda create/update, and 
 
 ## 9. Backend Build and Deployment
 
-### Automated Deployment (`scripts/deploy-lambda.mjs`)
+### Automated Deployment (`scripts/deploy-lambda.mjs` & `scripts/deploy-production.mjs`)
 
-Generate three independent random >= 32-character secrets first (do not commit them):
-```bash
-node -e "const c=require('crypto'); console.log('JWT_SECRET='+c.randomBytes(32).toString('hex')); console.log('JWT_REFRESH_SECRET='+c.randomBytes(32).toString('hex')); console.log('OTP_SECRET='+c.randomBytes(32).toString('hex'));"
-```
-
-Run tests, build, bundle, deploy Lambda, wait for completion, verify status, and test `/health`:
+`scripts/deploy-lambda.mjs` builds, bundles, packages `backend/dist/function.zip`, creates or preserves cryptographic secrets in Lambda environment variables (never printed or committed), deploys `meritly-prod-api`, and verifies `/health`.
 
 **PowerShell:**
 ```powershell
@@ -231,28 +226,18 @@ npm ci
 npm.cmd run lint
 npm.cmd test
 
-$env:AWS_REGION="ap-south-1"
-$env:TABLE_PREFIX="blanket-prod-"
-$env:FRONTEND_URL="https://main.your-amplify-app.amplifyapp.com"
-$env:JWT_SECRET="<generated-jwt-secret>"
-$env:JWT_REFRESH_SECRET="<generated-refresh-secret>"
-$env:OTP_SECRET="<generated-otp-secret>"
-node scripts/deploy-lambda.mjs
+node scripts/deploy-lambda.mjs `
+  --profile meritly `
+  --region ap-south-1 `
+  --prefix meritly-prod- `
+  --function-name meritly-prod-api `
+  --role-name meritly-prod-lambda-role `
+  --origins https://main.d2rv31ji34ohbs.amplifyapp.com
 ```
 
-**Ubuntu (bash):**
-```bash
-npm ci
-npm run lint
-npm test
-
-AWS_REGION=ap-south-1 \
-TABLE_PREFIX=blanket-prod- \
-FRONTEND_URL=https://main.your-amplify-app.amplifyapp.com \
-JWT_SECRET="<generated-jwt-secret>" \
-JWT_REFRESH_SECRET="<generated-refresh-secret>" \
-OTP_SECRET="<generated-otp-secret>" \
-node scripts/deploy-lambda.mjs
+**Full Orchestrated Production Update:**
+```powershell
+node scripts/deploy-production.mjs --profile meritly --region ap-south-1 --manual-amplify
 ```
 
 ### Manual Steps Equivalent
@@ -260,29 +245,30 @@ node scripts/deploy-lambda.mjs
 npm --workspace=backend run build
 npx esbuild backend/src/handler.ts --bundle --platform=node --target=node22 --format=esm --outfile=backend/dist/index.mjs --external:@aws-sdk/* --banner:js="import { createRequire } from 'module'; const require = createRequire(import.meta.url);"
 zip -j backend/dist/function.zip backend/dist/index.mjs
-aws lambda update-function-code --function-name blanket-run-api --zip-file fileb://backend/dist/function.zip --region ap-south-1
-aws lambda wait function-updated --function-name blanket-run-api --region ap-south-1
-aws lambda get-function --function-name blanket-run-api --query Configuration.LastUpdateStatus --region ap-south-1
+aws lambda update-function-code --function-name meritly-prod-api --zip-file fileb://backend/dist/function.zip --region ap-south-1 --profile meritly
+aws lambda wait function-updated --function-name meritly-prod-api --region ap-south-1 --profile meritly
+aws lambda get-function --function-name meritly-prod-api --query Configuration.LastUpdateStatus --region ap-south-1 --profile meritly
 ```
 
 ---
 
 ## 10. Lambda Function URL
 
+- **Live Endpoint:** `https://mhyel342bnfsum4yqzzbrs3fnq0yduih.lambda-url.ap-south-1.on.aws/`
 - **AuthType:** `NONE` (browser connectivity; every protected route enforces application-level JWT + RBAC + ownership checks in `apiRouter.ts`)
-- **Resource Policy:** `lambda:InvokeFunctionUrl` allowed for `Principal: "*"` conditioned on `lambda:FunctionUrlAuthType: NONE`
+- **Resource Policy:** Both `lambda:InvokeFunctionUrl` (`lambda:FunctionUrlAuthType: NONE`) and `lambda:InvokeFunction` (`lambda:InvokedViaFunctionUrl: true`) for `Principal: "*"`
 - **Invoke Mode:** `BUFFERED`
 - **CORS (`url-cors.json`):**
   ```json
   {
-    "AllowOrigins": ["https://main.your-amplify-app.amplifyapp.com"],
+    "AllowOrigins": ["https://main.d2rv31ji34ohbs.amplifyapp.com"],
     "AllowMethods": ["GET", "POST", "PATCH", "PUT", "DELETE"],
     "AllowHeaders": ["Authorization", "Content-Type", "Idempotency-Key", "X-Request-Id"],
     "MaxAge": 600
   }
   ```
 
-> **Security Note:** CORS is a browser origin policy, **not authentication**. Every non-public endpoint under `/api/v1/*` requires a valid signed JWT verified against `blanket-prod-sessions` and `blanket-prod-users`.
+> **Security Note:** CORS is a browser origin policy, **not authentication**. Every non-public endpoint under `/api/v1/*` requires a valid signed JWT verified against `meritly-prod-sessions` and `meritly-prod-users`.
 
 ---
 
@@ -293,8 +279,8 @@ aws lambda get-function --function-name blanket-run-api --query Configuration.La
 | `NODE_ENV` | Yes | `production` | Enables strict production validation and disables local storage |
 | `STORAGE_MODE` | Yes | `aws` | Forces Amazon DynamoDB (`local` throws fatal error in prod) |
 | `AWS_REGION` | Yes | `ap-south-1` | DynamoDB AWS region |
-| `TABLE_PREFIX` | Yes | `blanket-prod-` | Prefix for all 16 DynamoDB tables |
-| `FRONTEND_URL` | Yes | `https://main.<id>.amplifyapp.com` | Restricted CORS origin (no `*`) |
+| `TABLE_PREFIX` | Yes | `meritly-prod-` | Prefix for all 16 DynamoDB tables |
+| `FRONTEND_URL` | Yes | `https://main.d2rv31ji34ohbs.amplifyapp.com` | Restricted CORS origin (no `*`) |
 | `ALLOWED_ORIGINS` | Optional | Comma-separated HTTPS URLs | Overrides `FRONTEND_URL` if multiple origins are needed |
 | `JWT_SECRET` | Yes | `openssl rand -hex 32` | HS256 access token signing secret (>= 32 chars) |
 | `JWT_REFRESH_SECRET` | Yes | `openssl rand -hex 32` | HMAC-SHA256 refresh token hashing secret (>= 32 chars) |
@@ -358,38 +344,30 @@ git push -u origin main
 
 ## 14. Amplify Hosting Deployment
 
-1. Open **AWS Console -> AWS Amplify -> Create new app -> Host web app -> GitHub**.
-2. Select your repository and production branch (`main`).
-3. Confirm monorepo root `frontend` is detected from [amplify.yml](./amplify.yml):
-   ```yaml
-   version: 1
-   applications:
-     - appRoot: frontend
-       frontend:
-         phases:
-           preBuild:
-             commands:
-               - npm ci
-           build:
-             commands:
-               - npm run build
-         artifacts:
-           baseDirectory: dist
-           files:
-             - '**/*'
-         cache:
-           paths:
-             - node_modules/**/*
-   ```
-4. Under **App settings -> Environment variables**, set:
-   - `VITE_APP_NAME`: `Meritly`
-   - `VITE_API_URL`: `https://<YOUR_LAMBDA_FUNCTION_URL>`
-   - `VITE_AWS_REGION`: `ap-south-1`
-5. Under **App settings -> Rewrites and redirects**, add the SPA rewrite rule so direct React Router refreshes (e.g. `/dashboard`, `/donations`) work:
-   - **Source address:** `</^[^.]+$|\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|map|json)$)([^.]+$)/>` (or `/<*>`)
-   - **Target address:** `/index.html`
-   - **Type:** `200 (Rewrite)`
-6. Deploy the app and note the HTTPS Amplify URL (`https://main.<app-id>.amplifyapp.com`).
+- **App Name:** `meritly`
+- **App ID:** `d2rv31ji34ohbs`
+- **Branch:** `main` (`PRODUCTION`)
+- **Production URL:** `https://main.d2rv31ji34ohbs.amplifyapp.com`
+
+### Option A — Automated CLI Deployment (`scripts/deploy-amplify.mjs --manual`)
+
+Builds `frontend/dist` with `VITE_API_URL=https://mhyel342bnfsum4yqzzbrs3fnq0yduih.lambda-url.ap-south-1.on.aws`, configures SPA rewrites (`200` to `/index.html`), and publishes via `create-deployment` + `start-deployment`:
+
+```powershell
+node scripts/deploy-amplify.mjs `
+  --profile meritly `
+  --region ap-south-1 `
+  --app-name meritly `
+  --api-url https://mhyel342bnfsum4yqzzbrs3fnq0yduih.lambda-url.ap-south-1.on.aws `
+  --manual
+```
+
+### Option B — Connecting GitHub Auto-Deploys (Optional)
+
+If you want push-to-`main` auto-builds via [amplify.yml](./amplify.yml), open **AWS Console -> AWS Amplify -> `meritly` (`d2rv31ji34ohbs`)** and authorize the AWS Amplify GitHub App for `https://github.com/MuthuKumar257/MERITLY`. [amplify.yml](./amplify.yml) installs workspace dependencies from the repo root (`cd .. && npm ci && cd frontend`) and sets:
+- `VITE_APP_NAME`: `Meritly`
+- `VITE_API_URL`: `https://mhyel342bnfsum4yqzzbrs3fnq0yduih.lambda-url.ap-south-1.on.aws`
+- `VITE_AWS_REGION`: `ap-south-1`
 
 ---
 
@@ -408,7 +386,7 @@ git push -u origin main
 - [ ] `GET <FUNCTION_URL>/health` returns `{"success":true,"data":{"status":"ok","service":"meritly-api",...}}`.
 - [ ] Administrator logs in with `create-admin.mjs` credentials.
 - [ ] Initial dashboards and `/impact` show `0` pledges, `0` shelters, and clean empty states.
-- [ ] New donor registration creates persistent records in `blanket-prod-users` and `blanket-prod-email-index`.
+- [ ] New donor registration creates persistent records in `meritly-prod-users` and `meritly-prod-email-index`.
 - [ ] Non-admin user calling `/api/v1/admin/users` receives `403 Forbidden`.
 - [ ] Volunteer task views redact donor street address and phone until claimed (`AVAILABLE` -> `CLAIMED`), and redact again after `COMPLETED`.
 
@@ -418,10 +396,10 @@ git push -u origin main
 
 | Symptom | Likely Cause & Fix |
 |---|---|
-| Lambda `500` on startup | Missing `JWT_SECRET`, `JWT_REFRESH_SECRET`, `OTP_SECRET`, `TABLE_PREFIX`, or `STORAGE_MODE=aws` in `NODE_ENV=production`. Check CloudWatch Logs for `/aws/lambda/blanket-run-api`. |
-| Lambda `403` from Function URL | Missing `lambda:InvokeFunctionUrl` resource permission (`scripts/deploy-lambda.mjs` adds `FunctionURLAllowPublicAccess`), or endpoint-level role rejection inside app RBAC (expected for `PENDING`/non-admin users). |
+| Lambda `500` on startup | Missing `JWT_SECRET`, `JWT_REFRESH_SECRET`, `OTP_SECRET`, `TABLE_PREFIX`, or `STORAGE_MODE=aws` in `NODE_ENV=production`. Check CloudWatch Logs for `/aws/lambda/meritly-prod-api`. |
+| Lambda `403` from Function URL | Missing `lambda:InvokeFunctionUrl` or `lambda:InvokeFunction` (`--invoked-via-function-url`) resource permission (`scripts/deploy-lambda.mjs` adds both), or endpoint-level role rejection inside app RBAC (expected for `PENDING`/non-admin users). |
 | CORS errors in browser | Amplify URL missing from `url-cors.json` `AllowOrigins` or trailing slash mismatch (`https://...` without trailing `/`). |
-| `AccessDeniedException` on DynamoDB | IAM policy resource ARN prefix does not match `TABLE_PREFIX` (`arn:aws:dynamodb:<region>:<acct>:table/blanket-prod-*`). |
+| `AccessDeniedException` on DynamoDB | IAM policy resource ARN prefix does not match `TABLE_PREFIX` (`arn:aws:dynamodb:<region>:<acct>:table/meritly-prod-*`). |
 | `ResourceNotFoundException` on DynamoDB | Tables not created in the target region or `TABLE_PREFIX` mismatch between `create-tables.mjs` and Lambda env vars. |
 | `401 INVALID_TOKEN` after login | Session revoked/expired, or clock/secret mismatch after changing `JWT_SECRET`. |
 | ZIP / Handler error | Ensure `esbuild` outputs `dist/index.mjs` and Lambda handler is set to `index.handler`. |
@@ -453,12 +431,12 @@ git push -u origin main
 
 - [ ] No `.env`, `.pem`, `.key`, `.zip`, or secrets committed to Git.
 - [ ] No default passwords or demo accounts in runtime code or UI.
-- [ ] IAM policy scoped strictly to `blanket-prod-*` DynamoDB tables/indexes.
+- [ ] IAM policy scoped strictly to `meritly-prod-*` DynamoDB tables/indexes.
 - [ ] CORS restricted strictly to the Amplify HTTPS domain.
 - [ ] `JWT_SECRET`, `JWT_REFRESH_SECRET`, and `OTP_SECRET` >= 32 random chars.
 - [ ] Initial admin created exclusively via `scripts/create-admin.mjs`.
 - [ ] `STORAGE_MODE=aws` enforced in `NODE_ENV=production`.
-- [ ] DynamoDB Deletion Protection and PITR enabled on `blanket-prod-*`.
+- [ ] DynamoDB Deletion Protection and PITR enabled on `meritly-prod-*`.
 - [ ] Donor street addresses and phones redacted before volunteer claim and after completion.
 
 ---
@@ -469,18 +447,30 @@ Due to the strict 3-service AWS boundary (Amplify Hosting, Lambda Function URL, 
 - **No native email/SMS service:** Email verification, automated forgot-password emails, and SNS alerts are not used; account recovery is administrator-assisted via `POST /api/v1/admin/users/:id/reset-password`.
 - **No dedicated object storage (S3):** Item categories use icons and text-based verification without photo uploads.
 - **No EventBridge background cron:** Reservation expiration cleanup runs via admin-triggered `POST /api/v1/admin/cleanup-reservations`.
-- **No WebSockets:** In-app notifications poll via TanStack Query (`20s` interval).
+- **No WebSockets:** In-app notifications and dashboards use adaptive TanStack Query polling (`4s` tasks, `6s` operations/notifications, `20s` analytics, paused in background tabs).
 - **Address-only UI / straight-line fallback:** The interactive UI collects structured street addresses without map/GPS dependencies; when coordinates are absent, priority proximity uses a neutral `50/100` score without fabricating coordinates or road travel times.
 - **Per-container rate limiting:** `InMemoryRateLimiter` protects individual Lambda execution environments rather than sharing counters globally across concurrent containers.
 
 ---
 
-## 22. Final Deployment Checklist
+## 22. Synchronization & Caching Architecture
+
+- **Authoritative Source:** All production records persist in Amazon DynamoDB (`meritly-prod-*`). Primary-key `GetItem` reads in `AwsMultiTableStore` use `ConsistentRead: true` for strong read-after-write accuracy across auth checks, task claims, inventory, and idempotency records.
+- **Atomic Cross-Entity Transactions:** `TransactWriteItems` updates donations, shelter requirements, allocations, delivery tasks, inventory balances, append-only inventory transactions, and audit logs atomically (`HTTP 409 Conflict` on version mismatch or concurrent claim).
+- **Frontend Cache & Session Isolation:**
+  - `QueryClient` enables `refetchOnWindowFocus: true`, `refetchOnReconnect: true`, and `staleTime: 2_000`.
+  - Adaptive polling (`refetchIntervalInBackground: false`): `4s` for active delivery tasks, `6s` for donations/requirements/allocations/inventory/admin queues/notifications, `20s` for dashboard & analytics summaries.
+  - `AuthProvider` calls `queryClient.clear()` on login, registration, logout, cross-tab `storage` logout, and `401 SESSION_REVOKED` / `403 ACCOUNT_SUSPENDED` events, and polls `/auth/me` every `8s` for `PENDING` managers until approved.
+  - Every mutation invokes `invalidateAllOperationalQueries(qc)` to refresh all linked views immediately.
+
+---
+
+## 23. Final Deployment Checklist
 
 - [ ] `npm ci && npm run lint && npm run typecheck && npm test && npm run build` all pass locally.
-- [ ] `TABLE_PREFIX=blanket-prod- node scripts/create-tables.mjs` succeeded across all 16 tables.
-- [ ] `TABLE_PREFIX=blanket-prod- node scripts/create-admin.mjs` initialized the production administrator.
+- [ ] `node scripts/create-tables.mjs --profile meritly --region ap-south-1 --prefix meritly-prod-` succeeded across all 16 tables.
+- [ ] `node scripts/create-admin.mjs --profile meritly --region ap-south-1 --prefix meritly-prod-` initialized the production administrator.
 - [ ] `node scripts/deploy-lambda.mjs` succeeded and `/health` returned HTTP 200.
-- [ ] Amplify Hosting deployed `main` with `VITE_API_URL` and SPA `200 (Rewrite)` rule.
-- [ ] Lambda CORS updated to the exact Amplify HTTPS origin.
-- [ ] Production login, empty dashboards, registration, and RBAC verified cleanly.
+- [ ] Amplify Hosting (`d2rv31ji34ohbs`) deployed `main` with `VITE_API_URL` and SPA `200 (Rewrite)` rule.
+- [ ] Lambda CORS updated to `https://main.d2rv31ji34ohbs.amplifyapp.com`.
+- [ ] `node scripts/verify-deployment.mjs` confirmed all checks pass.

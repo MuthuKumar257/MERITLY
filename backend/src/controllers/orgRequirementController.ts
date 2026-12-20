@@ -88,7 +88,7 @@ export class OrgRequirementController {
   }
 
   async createRequirement(req: HttpRequest): Promise<HttpResponse> {
-    assertRoles(req.user!, ['SHELTER_MANAGER', 'ADMIN']);
+    assertRoles(req.user!, ['SHELTER_MANAGER']);
     const input = createRequirementSchema.parse(req.body ?? {});
     const requirement = await this.app.requirements.createRequirement(req.user!, input, req.requestId);
     return okResponse(201, requirement, req.requestId);

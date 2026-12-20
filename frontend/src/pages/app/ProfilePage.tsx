@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Building2, KeyRound, MapPin, Plus, Save, Trash2, UserCircle } from 'lucide-react';
 import { Button, Card, Modal, StatusBadge } from '../../components/ui';
@@ -7,6 +7,7 @@ import { useToast } from '../../contexts/ToastContext';
 import { AppLayout } from '../../layouts/AppLayout';
 import { apiFetch } from '../../services/api';
 import { Paginated, SavedAddress, VehicleType } from '../../types/api';
+import { invalidateAllOperationalQueries, POLL_INTERVALS } from '../../utils/querySync';
 
 const VEHICLE_OPTIONS: VehicleType[] = ['WALKING', 'BICYCLE', 'MOTORCYCLE', 'CAR', 'VAN', 'TRUCK'];
 
@@ -62,7 +63,24 @@ export function ProfilePage() {
     queryKey: ['my-addresses'],
     queryFn: () => apiFetch<Paginated<SavedAddress>>('/addresses?limit=25'),
     enabled: user?.role === 'DONOR' || user?.role === 'ADMIN',
+    refetchInterval: POLL_INTERVALS.OPERATIONS,
+    refetchIntervalInBackground: false,
   });
+
+  useEffect(() => {
+    if (!user) return;
+    setName(user.name ?? '');
+    setPhone(user.phone ?? '');
+    if (user.volunteerProfile) {
+      setAvailable(user.volunteerProfile.available);
+      setVehicleType(user.volunteerProfile.vehicleType);
+      setCapacity(user.volunteerProfile.carryingCapacity);
+      setPreferredArea(user.volunteerProfile.preferredServiceArea ?? 'Central Delhi');
+      setMaxTravelKm(user.volunteerProfile.maxTravelDistanceKm ?? 30);
+      setPickupTimes(user.volunteerProfile.availablePickupTimes?.join(', ') ?? '');
+      setVolAddress(user.volunteerProfile.location?.address ?? '');
+    }
+  }, [user]);
 
   const profileMutation = useMutation({
     mutationFn: () =>
@@ -98,6 +116,7 @@ export function ProfilePage() {
       }),
     onSuccess: async () => {
       await refreshUser();
+      invalidateAllOperationalQueries(qc);
       pushToast('success', 'Profile updated');
     },
     onError: (err: Error) => pushToast('error', err.message),
@@ -135,7 +154,7 @@ export function ProfilePage() {
     onSuccess: () => {
       pushToast('success', 'Pickup address saved');
       setAddrModalOpen(false);
-      void qc.invalidateQueries({ queryKey: ['my-addresses'] });
+      invalidateAllOperationalQueries(qc);
     },
     onError: (err: Error) => pushToast('error', err.message),
   });
@@ -144,7 +163,7 @@ export function ProfilePage() {
     mutationFn: (id: string) => apiFetch(`/addresses/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
       pushToast('info', 'Address deleted');
-      void qc.invalidateQueries({ queryKey: ['my-addresses'] });
+      invalidateAllOperationalQueries(qc);
     },
     onError: (err: Error) => pushToast('error', err.message),
   });
@@ -179,6 +198,7 @@ export function ProfilePage() {
       pushToast('success', 'Organization submitted for administrator verification');
       setOrgName('');
       setOrgAddress('');
+      invalidateAllOperationalQueries(qc);
     },
     onError: (err: Error) => pushToast('error', err.message),
   });

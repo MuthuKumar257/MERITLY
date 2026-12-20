@@ -14,9 +14,13 @@ const loginSchema = z.object({
 });
 
 const registerSchema = z.object({
-  name: z.string().min(2, 'Full name is required'),
-  email: z.string().email('Valid email is required'),
-  phone: z.string().optional(),
+  name: z.string().trim().min(2, 'Full name is required'),
+  email: z.string().trim().email('Valid email is required'),
+  phone: z
+    .string()
+    .trim()
+    .refine((v) => v === '' || (v.length >= 6 && v.length <= 25), 'Enter a valid phone number (min 6 digits) or leave blank')
+    .optional(),
   role: z.enum(['DONOR', 'COLLECTION_MANAGER', 'SHELTER_MANAGER', 'VOLUNTEER']),
   password: z
     .string()
@@ -126,7 +130,10 @@ export function RegisterPage() {
   const onSubmit = async (values: z.infer<typeof registerSchema>) => {
     setErrorMsg(null);
     try {
-      const user = await registerUser(values);
+      const user = await registerUser({
+        ...values,
+        phone: values.phone?.trim() ? values.phone.trim() : undefined,
+      });
       pushToast(
         'success',
         user.approvalStatus === 'PENDING'
@@ -179,6 +186,7 @@ export function RegisterPage() {
                   className="w-full rounded-xl border border-cream-300 dark:border-stone-700 bg-cream-50 dark:bg-stone-800 px-3.5 py-2 text-sm"
                   placeholder="+91-9811111111"
                 />
+                {errors.phone && <p className="text-xs text-red-600 mt-1">{errors.phone.message}</p>}
               </div>
             </div>
 

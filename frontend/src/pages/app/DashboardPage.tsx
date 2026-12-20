@@ -15,18 +15,23 @@ import { useAuth } from '../../contexts/AuthContext';
 import { AppLayout } from '../../layouts/AppLayout';
 import { apiFetch } from '../../services/api';
 import { AnalyticsSummary, DeliveryTask, Donation, Paginated, ShelterRequirement } from '../../types/api';
+import { POLL_INTERVALS } from '../../utils/querySync';
 
 export function DashboardPage() {
   const { user } = useAuth();
   const { data: summary, isLoading: sumLoading } = useQuery({
     queryKey: ['analytics-summary-dash'],
     queryFn: () => apiFetch<AnalyticsSummary>('/analytics/summary'),
+    refetchInterval: POLL_INTERVALS.ANALYTICS,
+    refetchIntervalInBackground: false,
   });
 
   const { data: donations } = useQuery({
     queryKey: ['dash-donations'],
     queryFn: () => apiFetch<Paginated<Donation>>('/donations?limit=5'),
     enabled: ['DONOR', 'COLLECTION_MANAGER', 'ADMIN'].includes(user?.role ?? ''),
+    refetchInterval: POLL_INTERVALS.OPERATIONS,
+    refetchIntervalInBackground: false,
   });
 
   const { data: tasks } = useQuery({
@@ -35,13 +40,17 @@ export function DashboardPage() {
       apiFetch<Paginated<DeliveryTask>>(
         user?.role === 'VOLUNTEER' ? '/delivery-tasks?status=AVAILABLE&limit=5' : '/delivery-tasks?limit=5',
       ),
-    enabled: ['VOLUNTEER', 'COLLECTION_MANAGER', 'SHELTER_MANAGER', 'ADMIN'].includes(user?.role ?? ''),
+    enabled: ['DONOR', 'VOLUNTEER', 'COLLECTION_MANAGER', 'SHELTER_MANAGER', 'ADMIN'].includes(user?.role ?? ''),
+    refetchInterval: POLL_INTERVALS.TASKS,
+    refetchIntervalInBackground: false,
   });
 
   const { data: reqs } = useQuery({
     queryKey: ['dash-reqs'],
     queryFn: () => apiFetch<Paginated<ShelterRequirement>>('/requirements?limit=5'),
     enabled: ['SHELTER_MANAGER', 'COLLECTION_MANAGER', 'ADMIN'].includes(user?.role ?? ''),
+    refetchInterval: POLL_INTERVALS.OPERATIONS,
+    refetchIntervalInBackground: false,
   });
 
   if (!user) return null;

@@ -28,7 +28,9 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       retry: 1,
-      staleTime: 10_000,
+      staleTime: 2_000,
+      refetchOnWindowFocus: true,
+      refetchOnReconnect: true,
     },
   },
 });
@@ -116,7 +118,7 @@ export function App() {
                 <Route
                   path="/tasks"
                   element={
-                    <ProtectedRoute roles={['VOLUNTEER', 'COLLECTION_MANAGER', 'SHELTER_MANAGER', 'ADMIN']}>
+                    <ProtectedRoute roles={['DONOR', 'VOLUNTEER', 'COLLECTION_MANAGER', 'SHELTER_MANAGER', 'ADMIN']}>
                       <DeliveryTasksPage />
                     </ProtectedRoute>
                   }

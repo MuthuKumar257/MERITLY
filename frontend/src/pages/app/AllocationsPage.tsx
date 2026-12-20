@@ -13,6 +13,7 @@ import {
   ITEM_CATEGORY_LABELS,
   Paginated,
 } from '../../types/api';
+import { invalidateAllOperationalQueries, POLL_INTERVALS } from '../../utils/querySync';
 
 export function AllocationsPage() {
   const { user } = useAuth();
@@ -28,6 +29,8 @@ export function AllocationsPage() {
   const { data: allocData, isLoading } = useQuery({
     queryKey: ['allocations'],
     queryFn: () => apiFetch<Paginated<Allocation>>('/allocations?limit=50'),
+    refetchInterval: POLL_INTERVALS.OPERATIONS,
+    refetchIntervalInBackground: false,
   });
 
   const recommendMutation = useMutation({
@@ -72,12 +75,12 @@ export function AllocationsPage() {
       setRecommendations(null);
       setOverrideTarget(null);
       setOverrideReason('');
-      void qc.invalidateQueries({ queryKey: ['allocations'] });
-      void qc.invalidateQueries({ queryKey: ['inventory'] });
-      void qc.invalidateQueries({ queryKey: ['requirements'] });
-      void qc.invalidateQueries({ queryKey: ['tasks'] });
+      invalidateAllOperationalQueries(qc);
     },
-    onError: (err: Error) => pushToast('error', err.message),
+    onError: (err: Error) => {
+      pushToast('error', err.message);
+      invalidateAllOperationalQueries(qc);
+    },
   });
 
   const canManage = user?.role === 'ADMIN' || user?.role === 'COLLECTION_MANAGER';

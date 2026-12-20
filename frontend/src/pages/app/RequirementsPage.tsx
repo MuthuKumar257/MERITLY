@@ -13,6 +13,7 @@ import {
   Shelter,
   ShelterRequirement,
 } from '../../types/api';
+import { invalidateAllOperationalQueries, POLL_INTERVALS } from '../../utils/querySync';
 
 const CATEGORIES = Object.keys(ITEM_CATEGORY_LABELS) as ItemCategory[];
 
@@ -38,11 +39,15 @@ export function RequirementsPage() {
   const { data: reqsData, isLoading } = useQuery({
     queryKey: ['requirements'],
     queryFn: () => apiFetch<Paginated<ShelterRequirement>>('/requirements?limit=50'),
+    refetchInterval: POLL_INTERVALS.OPERATIONS,
+    refetchIntervalInBackground: false,
   });
 
   const { data: sheltersData } = useQuery({
     queryKey: ['shelters-mine'],
     queryFn: () => apiFetch<Paginated<Shelter>>('/shelters?verifiedOnly=true&limit=50'),
+    refetchInterval: POLL_INTERVALS.OPERATIONS,
+    refetchIntervalInBackground: false,
   });
 
   const createMutation = useMutation({
@@ -62,7 +67,7 @@ export function RequirementsPage() {
       pushToast('success', 'Shelter requirement submitted');
       setCreateOpen(false);
       setNotes('');
-      void qc.invalidateQueries({ queryKey: ['requirements'] });
+      invalidateAllOperationalQueries(qc);
     },
     onError: (err: Error) => pushToast('error', err.message),
   });
@@ -76,8 +81,7 @@ export function RequirementsPage() {
     onSuccess: () => {
       pushToast('success', 'Requirement updated safely');
       setEditTarget(null);
-      void qc.invalidateQueries({ queryKey: ['requirements'] });
-      void qc.invalidateQueries({ queryKey: ['inventory'] });
+      invalidateAllOperationalQueries(qc);
     },
     onError: (err: Error) => pushToast('error', err.message),
   });
@@ -92,13 +96,13 @@ export function RequirementsPage() {
       pushToast('success', `Requirement cancelled (${res.releasedQty} uncollected units released)`);
       setCancelTarget(null);
       setCancelReason('');
-      void qc.invalidateQueries({ queryKey: ['requirements'] });
-      void qc.invalidateQueries({ queryKey: ['inventory'] });
+      invalidateAllOperationalQueries(qc);
     },
     onError: (err: Error) => pushToast('error', err.message),
   });
 
-  const canSubmit = user?.role === 'SHELTER_MANAGER' || user?.role === 'ADMIN';
+  const canSubmit = user?.role === 'SHELTER_MANAGER';
+  const canManage = user?.role === 'SHELTER_MANAGER' || user?.role === 'ADMIN';
 
   return (
     <AppLayout>
@@ -107,7 +111,9 @@ export function RequirementsPage() {
           <div>
             <h1 className="text-2xl font-bold">Shelter Requirements</h1>
             <p className="text-sm text-stone-600 dark:text-stone-400">
-              Declare needed winter items, urgency levels, and track partial/complete fulfilment.
+              {user?.role === 'ADMIN'
+                ? 'Monitor shelter item needs across the network. Only verified Shelter Managers submit requirements; Administrators approve shelters in Administration.'
+                : 'Declare needed winter items, urgency levels, and track partial/complete fulfilment.'}
             </p>
           </div>
           {canSubmit && (
@@ -131,7 +137,7 @@ export function RequirementsPage() {
           <EmptyState
             icon={<Building2 className="w-6 h-6" />}
             title="No shelter requirements yet"
-            description="Verified shelters can submit requests for blankets, jackets, and winter essentials."
+            description="Only verified Shelter Managers can submit requirements for blankets, jackets, and winter essentials."
           />
         ) : (
           <div className="grid gap-4">
@@ -156,7 +162,7 @@ export function RequirementsPage() {
                   {r.notes && <p className="text-xs text-stone-500 italic">{r.notes}</p>}
                 </div>
 
-                {canSubmit && !['FULFILLED', 'CANCELLED', 'EXPIRED'].includes(r.status) && (
+                {canManage && !['FULFILLED', 'CANCELLED', 'EXPIRED'].includes(r.status) && (
                   <div className="flex flex-wrap gap-2">
                     <Button
                       size="sm"

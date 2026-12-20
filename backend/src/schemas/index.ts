@@ -64,6 +64,12 @@ export const pickupDetailsSchema = z.object({
   pickupInstructions: z.string().trim().max(300).optional(),
 });
 
+const optionalTrimmedString = (minLen: number, maxLen: number) =>
+  z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+    z.string().trim().min(minLen).max(maxLen).optional(),
+  );
+
 export const registerSchema = z.object({
   email: z.string().trim().email().max(160),
   password: z
@@ -74,7 +80,7 @@ export const registerSchema = z.object({
     .regex(/[a-z]/, 'Password must include a lowercase letter')
     .regex(/[0-9]/, 'Password must include a number'),
   name: z.string().trim().min(2).max(100),
-  phone: z.string().trim().min(6).max(25).optional(),
+  phone: optionalTrimmedString(6, 25),
   role: z.enum(PUBLIC_REGISTRATION_ROLES),
 });
 
@@ -103,8 +109,8 @@ export const changePasswordSchema = z.object({
 });
 
 export const updateProfileSchema = z.object({
-  name: z.string().trim().min(2).max(100).optional(),
-  phone: z.string().trim().min(6).max(25).optional(),
+  name: optionalTrimmedString(2, 100),
+  phone: optionalTrimmedString(6, 25),
   volunteerProfile: z
     .object({
       available: z.boolean(),
@@ -146,7 +152,7 @@ export const createShelterSchema = z.object({
   name: z.string().trim().min(2).max(120),
   location: geoLocationSchema,
   beneficiaryCount: z.number().int().min(1).max(100_000),
-  authorizedContactPerson: z.string().trim().min(2).max(100).optional(),
+  authorizedContactPerson: optionalTrimmedString(2, 100),
   contactPhone: z.string().trim().min(6).max(25),
   deliveryAvailability: z.string().trim().max(120).optional(),
 });
@@ -155,7 +161,7 @@ export const updateShelterSchema = z.object({
   name: z.string().trim().min(2).max(120).optional(),
   location: geoLocationSchema.optional(),
   beneficiaryCount: z.number().int().min(1).max(100_000).optional(),
-  authorizedContactPerson: z.string().trim().min(2).max(100).optional(),
+  authorizedContactPerson: optionalTrimmedString(2, 100),
   contactPhone: z.string().trim().min(6).max(25).optional(),
   deliveryAvailability: z.string().trim().max(120).optional(),
   verificationStatus: z.enum(['VERIFIED', 'SUSPENDED', 'PENDING']).optional(),
@@ -181,7 +187,7 @@ export const updateDonationSchema = z.object({
 });
 
 export const cancelDonationSchema = z.object({
-  reason: z.string().trim().min(3).max(300).optional(),
+  reason: optionalTrimmedString(3, 300),
 });
 
 export const verifyDonationSchema = z.object({
@@ -222,7 +228,7 @@ export const updateRequirementSchema = z.object({
 });
 
 export const cancelRequirementSchema = z.object({
-  reason: z.string().trim().min(3).max(300).optional(),
+  reason: optionalTrimmedString(3, 300),
 });
 
 export const recommendAllocationSchema = z.object({
@@ -275,7 +281,7 @@ export const confirmDeliverySchema = z.object({
 
 export const updateUserStatusSchema = z.object({
   approvalStatus: z.enum(APPROVAL_STATUSES),
-  reason: z.string().trim().min(3).max(300).optional(),
+  reason: optionalTrimmedString(3, 300),
 });
 
 export const adminResetPasswordSchema = z.object({
@@ -286,7 +292,7 @@ export const adminResetPasswordSchema = z.object({
     .regex(/[A-Z]/, 'Password must include an uppercase letter')
     .regex(/[a-z]/, 'Password must include a lowercase letter')
     .regex(/[0-9]/, 'Password must include a number'),
-  reason: z.string().trim().min(3).max(300).optional(),
+  reason: optionalTrimmedString(3, 300),
 });
 
 export const updateSettingsSchema = z

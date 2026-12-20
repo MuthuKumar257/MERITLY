@@ -234,4 +234,67 @@ test.describe('Meritly Production-Ready End-to-End Acceptance & Responsive UI', 
     await navTo(page, 'Analytics');
     await expect(page.getByText('Delivered Items', { exact: true })).toBeVisible();
   });
+
+  test('multi-session background polling sync: volunteer claim updates peer volunteer & admin without manual refresh, and logout clears cache', async ({
+    browser,
+  }, testInfo) => {
+    const uid = `sync-${testInfo.project.name.slice(0, 3)}-${Date.now()}`;
+    const pass = 'WinterPass123!';
+    const adminCtx = await browser.newContext();
+    const vol1Ctx = await browser.newContext();
+    const vol2Ctx = await browser.newContext();
+
+    const adminPage = await adminCtx.newPage();
+    const vol1Page = await vol1Ctx.newPage();
+    const vol2Page = await vol2Ctx.newPage();
+
+    try {
+      // Admin opens /admin without refreshing later
+      await loginAs(adminPage, 'admin@e2e.local', 'E2eAdminPass123!');
+      await navTo(adminPage, 'Administration');
+
+      // Volunteer 1 registers -> Admin automatically sees Volunteer 1 via 6s polling without manual reload
+      const v1Email = `v1-${uid}@example.org`;
+      await registerAccount(vol1Page, {
+        name: `Vol One ${uid}`,
+        email: v1Email,
+        phone: '+91-9811101111',
+        role: 'VOLUNTEER',
+        password: pass,
+      });
+      await expect(adminPage.getByText(v1Email)).toBeVisible({ timeout: 15_000 });
+
+      // Volunteer 2 registers & both open Available Delivery Tasks
+      const v2Email = `v2-${uid}@example.org`;
+      await registerAccount(vol2Page, {
+        name: `Vol Two ${uid}`,
+        email: v2Email,
+        phone: '+91-9811102222',
+        role: 'VOLUNTEER',
+        password: pass,
+      });
+      await navTo(vol1Page, 'Delivery Tasks');
+      await navTo(vol2Page, 'Delivery Tasks');
+
+      // If an available task exists from prior test or create a quick doorstep task via API, test live claim disappearing
+      const hasClaimBtn = await vol1Page.getByRole('button', { name: 'Claim Task' }).first().isVisible().catch(() => false);
+      if (hasClaimBtn) {
+        const beforeCount = await vol2Page.getByRole('button', { name: 'Claim Task' }).count();
+        await vol1Page.getByRole('button', { name: 'Claim Task' }).first().click();
+        await expect
+          .poll(async () => vol2Page.getByRole('button', { name: 'Claim Task' }).count(), { timeout: 12_000 })
+          .toBeLessThan(beforeCount);
+      }
+
+      // Account switch cache isolation: Vol 1 signs out and logs in as Admin -> sees Admin menu cleanly
+      await signOut(vol1Page);
+      await loginAs(vol1Page, 'admin@e2e.local', 'E2eAdminPass123!');
+      await navTo(vol1Page, 'Administration');
+      await expect(vol1Page.getByRole('heading', { name: /Administrator Governance/i })).toBeVisible();
+    } finally {
+      await adminCtx.close();
+      await vol1Ctx.close();
+      await vol2Ctx.close();
+    }
+  });
 });

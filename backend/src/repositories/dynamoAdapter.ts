@@ -563,6 +563,7 @@ export class AwsMultiTableStore implements IDynamoStore {
         new GetCommand({
           TableName: this.fullName(table),
           Key: key,
+          ConsistentRead: true,
         }),
       ),
     );

@@ -14,6 +14,7 @@ import { useToast } from '../../contexts/ToastContext';
 import { AppLayout } from '../../layouts/AppLayout';
 import { apiFetch } from '../../services/api';
 import { DeliveryTask, ITEM_CATEGORY_LABELS, Paginated } from '../../types/api';
+import { invalidateAllOperationalQueries, POLL_INTERVALS } from '../../utils/querySync';
 
 export function DeliveryTasksPage() {
   const { user } = useAuth();
@@ -66,14 +67,12 @@ export function DeliveryTasksPage() {
   const { data: tasksData, isLoading } = useQuery({
     queryKey: ['tasks', user?.role, tab, maxDistance, minPriority],
     queryFn: () => apiFetch<Paginated<DeliveryTask>>(queryPath),
+    refetchInterval: POLL_INTERVALS.TASKS,
+    refetchIntervalInBackground: false,
   });
 
   const refreshAll = () => {
-    void qc.invalidateQueries({ queryKey: ['tasks'] });
-    void qc.invalidateQueries({ queryKey: ['inventory'] });
-    void qc.invalidateQueries({ queryKey: ['requirements'] });
-    void qc.invalidateQueries({ queryKey: ['donations'] });
-    void qc.invalidateQueries({ queryKey: ['analytics-summary-dash'] });
+    invalidateAllOperationalQueries(qc);
   };
 
   const claimMutation = useMutation({
@@ -98,7 +97,10 @@ export function DeliveryTasksPage() {
       setTab('MINE');
       refreshAll();
     },
-    onError: (err: Error) => pushToast('error', err.message),
+    onError: (err: Error) => {
+      pushToast('error', err.message);
+      refreshAll();
+    },
   });
 
   const scheduleMutation = useMutation({
@@ -112,7 +114,10 @@ export function DeliveryTasksPage() {
       setScheduleTask(null);
       refreshAll();
     },
-    onError: (err: Error) => pushToast('error', err.message),
+    onError: (err: Error) => {
+      pushToast('error', err.message);
+      refreshAll();
+    },
   });
 
   const verifyPickupMutation = useMutation({
@@ -135,7 +140,10 @@ export function DeliveryTasksPage() {
       }
       refreshAll();
     },
-    onError: (err: Error) => pushToast('error', err.message),
+    onError: (err: Error) => {
+      pushToast('error', err.message);
+      refreshAll();
+    },
   });
 
   const startMutation = useMutation({
@@ -145,7 +153,10 @@ export function DeliveryTasksPage() {
       pushToast('success', 'Marked delivery IN TRANSIT');
       refreshAll();
     },
-    onError: (err: Error) => pushToast('error', err.message),
+    onError: (err: Error) => {
+      pushToast('error', err.message);
+      refreshAll();
+    },
   });
 
   const confirmDeliveryMutation = useMutation({
@@ -169,7 +180,10 @@ export function DeliveryTasksPage() {
       setReceiverDeliveryOtpHint(null);
       refreshAll();
     },
-    onError: (err: Error) => pushToast('error', err.message),
+    onError: (err: Error) => {
+      pushToast('error', err.message);
+      refreshAll();
+    },
   });
 
   const cancelMutation = useMutation({
@@ -184,7 +198,10 @@ export function DeliveryTasksPage() {
       setCancelReason('');
       refreshAll();
     },
-    onError: (err: Error) => pushToast('error', err.message),
+    onError: (err: Error) => {
+      pushToast('error', err.message);
+      refreshAll();
+    },
   });
 
   const resolveDisputeMutation = useMutation({
@@ -199,7 +216,10 @@ export function DeliveryTasksPage() {
       setDisputeReason('');
       refreshAll();
     },
-    onError: (err: Error) => pushToast('error', err.message),
+    onError: (err: Error) => {
+      pushToast('error', err.message);
+      refreshAll();
+    },
   });
 
   const openConfirmModal = async (t: DeliveryTask) => {

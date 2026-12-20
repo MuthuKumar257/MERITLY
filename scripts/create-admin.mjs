@@ -4,15 +4,19 @@ import bcrypt from 'bcryptjs';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, QueryCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 
-const region = process.env.AWS_REGION || 'ap-south-1';
-const prefix = process.env.TABLE_PREFIX || process.env.DYNAMODB_TABLE_PREFIX || 'blanket-prod-';
-const endpoint = process.env.DYNAMODB_ENDPOINT || undefined;
-const allowAdditional = process.argv.includes('--allow-additional');
-
 function getArg(flag) {
   const idx = process.argv.indexOf(flag);
   return idx !== -1 && process.argv[idx + 1] ? process.argv[idx + 1].trim() : '';
 }
+
+const cliProfile = getArg('--profile');
+if (cliProfile) process.env.AWS_PROFILE = cliProfile;
+
+const region = getArg('--region') || process.env.AWS_REGION || 'ap-south-1';
+const prefix =
+  getArg('--prefix') || process.env.TABLE_PREFIX || process.env.DYNAMODB_TABLE_PREFIX || 'meritly-prod-';
+const endpoint = process.env.DYNAMODB_ENDPOINT || undefined;
+const allowAdditional = process.argv.includes('--allow-additional');
 
 function askLine(question) {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });

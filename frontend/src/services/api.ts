@@ -121,9 +121,24 @@ export async function apiFetch<T>(
 
   if (!res.ok || !payload || !payload.success) {
     const err = payload && !payload.success ? payload.error : null;
+    const errCode = err?.code ?? 'API_ERROR';
+    if (
+      res.status === 401 &&
+      !path.startsWith('/auth/login') &&
+      !path.startsWith('/auth/register')
+    ) {
+      setStoredTokens(null, null);
+      window.dispatchEvent(new CustomEvent('meritly:auth-invalidated', { detail: { code: errCode } }));
+    } else if (
+      res.status === 403 &&
+      (errCode === 'ACCOUNT_SUSPENDED' || errCode === 'ACCOUNT_REJECTED' || errCode === 'ACCOUNT_BLOCKED')
+    ) {
+      setStoredTokens(null, null);
+      window.dispatchEvent(new CustomEvent('meritly:auth-invalidated', { detail: { code: errCode } }));
+    }
     throw new ApiClientError(
       res.status,
-      err?.code ?? 'API_ERROR',
+      errCode,
       err?.message ?? `Request failed with status ${res.status}`,
       err?.details,
     );

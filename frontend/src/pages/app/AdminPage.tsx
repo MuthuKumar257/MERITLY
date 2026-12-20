@@ -13,6 +13,7 @@ import {
   Shelter,
   UserProfile,
 } from '../../types/api';
+import { invalidateAllOperationalQueries, POLL_INTERVALS } from '../../utils/querySync';
 
 export function AdminPage() {
   const { pushToast } = useToast();
@@ -21,21 +22,29 @@ export function AdminPage() {
   const { data: usersData } = useQuery({
     queryKey: ['admin-users'],
     queryFn: () => apiFetch<Paginated<UserProfile>>('/admin/users?limit=50'),
+    refetchInterval: POLL_INTERVALS.OPERATIONS,
+    refetchIntervalInBackground: false,
   });
 
   const { data: centresData } = useQuery({
     queryKey: ['admin-centres'],
     queryFn: () => apiFetch<Paginated<CollectionCentre>>('/collection-centres?limit=50'),
+    refetchInterval: POLL_INTERVALS.OPERATIONS,
+    refetchIntervalInBackground: false,
   });
 
   const { data: sheltersData } = useQuery({
     queryKey: ['admin-shelters'],
     queryFn: () => apiFetch<Paginated<Shelter>>('/shelters?limit=50'),
+    refetchInterval: POLL_INTERVALS.OPERATIONS,
+    refetchIntervalInBackground: false,
   });
 
   const { data: auditData } = useQuery({
     queryKey: ['admin-audit'],
     queryFn: () => apiFetch<Paginated<AuditLog>>('/admin/audit-logs?limit=30'),
+    refetchInterval: POLL_INTERVALS.OPERATIONS,
+    refetchIntervalInBackground: false,
   });
 
   const { data: weightsData } = useQuery({
@@ -68,8 +77,7 @@ export function AdminPage() {
       }),
     onSuccess: () => {
       pushToast('success', 'User status updated');
-      void qc.invalidateQueries({ queryKey: ['admin-users'] });
-      void qc.invalidateQueries({ queryKey: ['admin-audit'] });
+      invalidateAllOperationalQueries(qc);
     },
     onError: (err: Error) => pushToast('error', err.message),
   });
@@ -82,9 +90,7 @@ export function AdminPage() {
       }),
     onSuccess: () => {
       pushToast('success', 'Organization verification updated');
-      void qc.invalidateQueries({ queryKey: ['admin-centres'] });
-      void qc.invalidateQueries({ queryKey: ['admin-shelters'] });
-      void qc.invalidateQueries({ queryKey: ['admin-audit'] });
+      invalidateAllOperationalQueries(qc);
     },
     onError: (err: Error) => pushToast('error', err.message),
   });
@@ -102,8 +108,7 @@ export function AdminPage() {
       }),
     onSuccess: () => {
       pushToast('success', 'Allocation weights updated');
-      void qc.invalidateQueries({ queryKey: ['admin-settings'] });
-      void qc.invalidateQueries({ queryKey: ['admin-audit'] });
+      invalidateAllOperationalQueries(qc);
     },
     onError: (err: Error) => pushToast('error', err.message),
   });
@@ -112,9 +117,7 @@ export function AdminPage() {
     mutationFn: () => apiFetch<{ checked: number; released: number }>('/admin/cleanup-reservations', { method: 'POST', body: {} }),
     onSuccess: (res) => {
       pushToast('success', `Checked ${res.checked} allocations; released ${res.released} expired reservation(s).`);
-      void qc.invalidateQueries({ queryKey: ['inventory'] });
-      void qc.invalidateQueries({ queryKey: ['requirements'] });
-      void qc.invalidateQueries({ queryKey: ['admin-audit'] });
+      invalidateAllOperationalQueries(qc);
     },
     onError: (err: Error) => pushToast('error', err.message),
   });
@@ -289,6 +292,11 @@ export function AdminPage() {
           <Card className="p-5 space-y-3">
             <h2 className="font-semibold">Collection Centres & Shelters Verification</h2>
             <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
+              {(centresData?.items ?? []).length === 0 && (sheltersData?.items ?? []).length === 0 && (
+                <p className="text-xs text-stone-500 py-4 text-center">
+                  No collection centres or shelters registered yet. Approved managers register their organisation from Profile & Setup.
+                </p>
+              )}
               {(centresData?.items ?? []).map((c) => (
                 <div
                   key={c.centreId}

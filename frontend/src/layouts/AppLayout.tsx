@@ -40,7 +40,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     { to: '/inventory', label: 'Inventory', icon: Boxes, roles: ['COLLECTION_MANAGER', 'ADMIN'] },
     { to: '/requirements', label: 'Shelter Needs', icon: Building2, roles: ['SHELTER_MANAGER', 'COLLECTION_MANAGER', 'ADMIN'] },
     { to: '/allocations', label: 'Allocations', icon: Sparkles, roles: ['COLLECTION_MANAGER', 'SHELTER_MANAGER', 'ADMIN'] },
-    { to: '/tasks', label: 'Delivery Tasks', icon: Truck, roles: ['VOLUNTEER', 'COLLECTION_MANAGER', 'SHELTER_MANAGER', 'ADMIN'] },
+    { to: '/tasks', label: 'Delivery Tasks', icon: Truck, roles: ['DONOR', 'VOLUNTEER', 'COLLECTION_MANAGER', 'SHELTER_MANAGER', 'ADMIN'] },
     { to: '/analytics', label: 'Analytics', icon: BarChart3, roles: ['DONOR', 'COLLECTION_MANAGER', 'SHELTER_MANAGER', 'VOLUNTEER', 'ADMIN'] },
     { to: '/notifications', label: 'Notifications', icon: Bell, badge: unreadCount, roles: ['DONOR', 'COLLECTION_MANAGER', 'SHELTER_MANAGER', 'VOLUNTEER', 'ADMIN'] },
     { to: '/admin', label: 'Administration', icon: ShieldCheck, roles: ['ADMIN'] },

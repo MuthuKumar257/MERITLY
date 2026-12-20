@@ -17,6 +17,7 @@ import {
   hashRefreshToken,
   verifyPassword,
 } from '../utils/crypto.js';
+import { NotificationService } from './notificationService.js';
 
 function sanitizeUser(user: UserEntity): Omit<UserEntity, 'passwordHash'> {
   const { passwordHash: _, ...rest } = user;
@@ -24,7 +25,13 @@ function sanitizeUser(user: UserEntity): Omit<UserEntity, 'passwordHash'> {
 }
 
 export class AuthService {
-  constructor(private readonly repo: BlanketRunRepository) {}
+  private readonly notifications: NotificationService;
+  constructor(
+    private readonly repo: BlanketRunRepository,
+    notifications?: NotificationService,
+  ) {
+    this.notifications = notifications ?? new NotificationService(repo);
+  }
 
   private async issueSessionTokens(user: UserEntity): Promise<{
     accessToken: string;
@@ -130,6 +137,17 @@ export class AuthService {
       after: { email: user.email, role: user.role, approvalStatus: user.approvalStatus },
       requestId: randomUUID(),
       createdAt: now,
+    });
+
+    await this.notifications.notifyAdmins({
+      eventId: `user_registered_${user.userId}`,
+      type: 'USER_REGISTERED',
+      title:
+        user.approvalStatus === 'PENDING'
+          ? `New ${user.role.replaceAll('_', ' ')} awaiting approval`
+          : `New ${user.role.replaceAll('_', ' ')} registered`,
+      message: `${user.name} (${user.email}) registered as ${user.role}.`,
+      metadata: { userId: user.userId, role: user.role, approvalStatus: user.approvalStatus },
     });
 
     return this.issueSessionTokens(user);

@@ -51,13 +51,13 @@ export class RequirementService {
     },
     requestId: string,
   ): Promise<RequirementEntity> {
-    if (actor.role !== 'SHELTER_MANAGER' && actor.role !== 'ADMIN') {
-      throw new AppError(403, 'FORBIDDEN', 'Only shelter managers or administrators can submit requirements');
+    if (actor.role !== 'SHELTER_MANAGER') {
+      throw new AppError(403, 'FORBIDDEN', 'Only verified shelter managers can submit requirements');
     }
 
     const shelter = await this.repo.getShelter(input.shelterId);
     if (!shelter) throw new AppError(404, 'SHELTER_NOT_FOUND', 'Shelter not found');
-    if (actor.role !== 'ADMIN' && shelter.managerId !== actor.userId) {
+    if (shelter.managerId !== actor.userId) {
       throw new AppError(403, 'FORBIDDEN', 'You do not manage this shelter');
     }
     if (shelter.verificationStatus !== 'VERIFIED') {

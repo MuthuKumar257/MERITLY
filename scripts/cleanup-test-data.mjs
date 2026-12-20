@@ -6,8 +6,17 @@ import {
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
 
-const region = process.env.AWS_REGION || 'ap-south-1';
-const prefix = process.env.TABLE_PREFIX || process.env.DYNAMODB_TABLE_PREFIX || 'blanket-dev-';
+function getArg(flag) {
+  const idx = process.argv.indexOf(flag);
+  return idx !== -1 && process.argv[idx + 1] ? process.argv[idx + 1].trim() : '';
+}
+
+const cliProfile = getArg('--profile');
+if (cliProfile) process.env.AWS_PROFILE = cliProfile;
+
+const region = getArg('--region') || process.env.AWS_REGION || 'ap-south-1';
+const prefix =
+  getArg('--prefix') || process.env.TABLE_PREFIX || process.env.DYNAMODB_TABLE_PREFIX || 'meritly-dev-';
 const endpoint = process.env.DYNAMODB_ENDPOINT || undefined;
 const execute = process.argv.includes('--confirm');
 

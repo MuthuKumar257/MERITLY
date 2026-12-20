@@ -10,19 +10,48 @@ export function NotificationsPage() {
   const { data, isLoading } = useNotifications(true);
 
   const markReadMutation = useMutation({
-    mutationFn: (createdAtNotifId: string) =>
-      apiFetch(`/notifications/${encodeURIComponent(createdAtNotifId)}/read`, {
+    mutationFn: (notificationId: string) =>
+      apiFetch(`/notifications/${encodeURIComponent(notificationId)}/read`, {
         method: 'PATCH',
         body: {},
       }),
-    onSuccess: () => {
+    onMutate: async (notificationId: string) => {
+      await qc.cancelQueries({ queryKey: ['notifications'] });
+      const prev = qc.getQueryData(['notifications']);
+      qc.setQueryData(['notifications'], (old: typeof data) =>
+        old
+          ? {
+              ...old,
+              items: old.items.map((item) =>
+                item.notificationId === notificationId ? { ...item, read: true } : item,
+              ),
+            }
+          : old,
+      );
+      return { prev };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.prev) qc.setQueryData(['notifications'], ctx.prev);
+    },
+    onSettled: () => {
       void qc.invalidateQueries({ queryKey: ['notifications'] });
     },
   });
 
   const markAllMutation = useMutation({
     mutationFn: () => apiFetch('/notifications/read-all', { method: 'POST', body: {} }),
-    onSuccess: () => {
+    onMutate: async () => {
+      await qc.cancelQueries({ queryKey: ['notifications'] });
+      const prev = qc.getQueryData(['notifications']);
+      qc.setQueryData(['notifications'], (old: typeof data) =>
+        old ? { ...old, items: old.items.map((item) => ({ ...item, read: true })) } : old,
+      );
+      return { prev };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.prev) qc.setQueryData(['notifications'], ctx.prev);
+    },
+    onSettled: () => {
       void qc.invalidateQueries({ queryKey: ['notifications'] });
     },
   });
@@ -84,7 +113,7 @@ export function NotificationsPage() {
                   <Button
                     size="sm"
                     variant="secondary"
-                    onClick={() => markReadMutation.mutate(n.createdAtNotifId)}
+                    onClick={() => markReadMutation.mutate(n.notificationId)}
                   >
                     <Check className="w-3.5 h-3.5" /> Mark Read
                   </Button>

@@ -27,6 +27,7 @@ import {
   SavedAddress,
 } from '../../types/api';
 import { downloadDonationAcknowledgement } from '../../utils/distance';
+import { invalidateAllOperationalQueries, POLL_INTERVALS } from '../../utils/querySync';
 
 const CATEGORIES = Object.keys(ITEM_CATEGORY_LABELS) as ItemCategory[];
 
@@ -91,11 +92,15 @@ export function DonationsPage() {
   const { data: donationsData, isLoading } = useQuery({
     queryKey: ['donations'],
     queryFn: () => apiFetch<Paginated<Donation>>('/donations?limit=50'),
+    refetchInterval: POLL_INTERVALS.OPERATIONS,
+    refetchIntervalInBackground: false,
   });
 
   const { data: centresData } = useQuery({
     queryKey: ['centres-verified'],
     queryFn: () => apiFetch<Paginated<CollectionCentre>>('/collection-centres?verifiedOnly=true&limit=50'),
+    refetchInterval: POLL_INTERVALS.OPERATIONS,
+    refetchIntervalInBackground: false,
   });
 
   const centreMap = new Map((centresData?.items ?? []).map((c) => [c.centreId, c]));
@@ -126,11 +131,7 @@ export function DonationsPage() {
   };
 
   const refreshAll = () => {
-    void qc.invalidateQueries({ queryKey: ['donations'] });
-    void qc.invalidateQueries({ queryKey: ['inventory'] });
-    void qc.invalidateQueries({ queryKey: ['allocations'] });
-    void qc.invalidateQueries({ queryKey: ['tasks'] });
-    void qc.invalidateQueries({ queryKey: ['analytics-summary-dash'] });
+    invalidateAllOperationalQueries(qc);
   };
 
   const createMutation = useMutation({
@@ -319,10 +320,12 @@ export function DonationsPage() {
           <div>
             <h1 className="text-2xl font-bold">Donations & Doorstep Pickups</h1>
             <p className="text-sm text-stone-600 dark:text-stone-400">
-              Pledged donations enter verified inventory only after pickup or collection centre verification.
+              {user?.role === 'ADMIN'
+                ? 'Monitor donor pledges across the network. Only Donors register donations; Administrators verify collection centres and shelters in Administration.'
+                : 'Pledged donations enter verified inventory only after pickup or collection centre verification.'}
             </p>
           </div>
-          {(user?.role === 'DONOR' || user?.role === 'ADMIN') && (
+          {user?.role === 'DONOR' && (
             <Button
               onClick={() => {
                 if (!centreId && centresData?.items[0]) setCentreId(centresData.items[0].centreId);

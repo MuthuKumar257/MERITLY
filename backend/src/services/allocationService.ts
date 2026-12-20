@@ -224,6 +224,7 @@ export class AllocationService {
         let destLoc: { lat?: number; lng?: number; address: string };
         let shelterId = '';
         let shelterName = '';
+        let destManagerId: string | undefined;
         let centreId = 'DIRECT_PICKUP';
         let priorityScore = 45;
         let breakdown = {
@@ -285,6 +286,7 @@ export class AllocationService {
           destLoc = shelter.location;
           shelterId = shelter.shelterId;
           shelterName = shelter.name;
+          destManagerId = shelter.managerId;
           explanation =
             `Direct Donor-to-Shelter: ${item.quantity} ${donation.category} → ${shelter.name} (Priority ${priorityScore.toFixed(1)}/100)` +
             (input.overrideReason ? ` Override: ${input.overrideReason}` : '');
@@ -303,6 +305,7 @@ export class AllocationService {
           destLoc = centre.location;
           shelterId = centre.centreId;
           shelterName = centre.name;
+          destManagerId = centre.managerId;
           centreId = centre.centreId;
           explanation = `Doorstep-to-Centre: ${item.quantity} ${donation.category} → ${centre.name} (Est. straight-line ${distKm} km)`;
         }
@@ -411,6 +414,18 @@ export class AllocationService {
           title: 'Your donation has been matched!',
           message: `${item.quantity} ${donation.category} matched for pickup toward ${shelterName}.`,
         });
+        if (destManagerId && destManagerId !== donation.donorId) {
+          await this.notifications.notifyUser({
+            userId: destManagerId,
+            eventId: `alloc_dest_${allocationId}`,
+            type: 'ALLOCATION_CONFIRMED',
+            title:
+              item.destinationType === 'SHELTER'
+                ? 'Donation matched to your shelter'
+                : 'Incoming doorstep donation routed to your centre',
+            message: `${item.quantity} ${donation.category} allocated from donor pickup. Task ${taskId} is open for volunteers.`,
+          });
+        }
       } else {
         // Collection Centre -> Shelter allocation
         if (!item.centreId || !item.requirementId) {
@@ -629,6 +644,15 @@ export class AllocationService {
           title: 'Stock allocated to your shelter',
           message: `${item.quantity} ${req.category} allocated from ${centre.name}. Task ${taskId} is open for volunteers.`,
         });
+        if (centre.managerId && centre.managerId !== actor.userId && centre.managerId !== shelter.managerId) {
+          await this.notifications.notifyUser({
+            userId: centre.managerId,
+            eventId: `alloc_centre_${allocationId}`,
+            type: 'ALLOCATION_CONFIRMED',
+            title: 'Centre stock reserved for shelter',
+            message: `${item.quantity} ${req.category} reserved from ${centre.name} for ${shelter.name} (Task ${taskId}).`,
+          });
+        }
       }
     }
 

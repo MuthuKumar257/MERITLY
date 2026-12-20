@@ -8,8 +8,20 @@ import {
   waitUntilTableExists,
 } from '@aws-sdk/client-dynamodb';
 
-const region = process.env.AWS_REGION || 'ap-south-1';
-const prefix = process.env.TABLE_PREFIX || process.env.DYNAMODB_TABLE_PREFIX || 'blanket-dev-';
+function getArg(flag) {
+  const idx = process.argv.indexOf(flag);
+  return idx !== -1 && process.argv[idx + 1] ? process.argv[idx + 1].trim() : '';
+}
+
+const cliProfile = getArg('--profile');
+if (cliProfile) process.env.AWS_PROFILE = cliProfile;
+
+const region = getArg('--region') || process.env.AWS_REGION || 'ap-south-1';
+const prefix =
+  getArg('--prefix') ||
+  process.env.TABLE_PREFIX ||
+  process.env.DYNAMODB_TABLE_PREFIX ||
+  (process.env.NODE_ENV === 'production' ? 'meritly-prod-' : 'meritly-dev-');
 const endpoint = process.env.DYNAMODB_ENDPOINT || undefined;
 const isProd = prefix.includes('prod') || process.env.NODE_ENV === 'production';
 const enableDeletionProtection = isProd || process.env.DELETION_PROTECTION === 'true';
@@ -198,12 +210,27 @@ async function ensureTable(schema) {
   }
 
   if (enablePitr && !endpoint) {
-    await client.send(
-      new UpdateContinuousBackupsCommand({
-        TableName: tableName,
-        PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true },
-      }),
-    );
+    for (let attempt = 1; attempt <= 6; attempt++) {
+      try {
+        await client.send(
+          new UpdateContinuousBackupsCommand({
+            TableName: tableName,
+            PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true },
+          }),
+        );
+        break;
+      } catch (err) {
+        const msg = err?.message || '';
+        const retryable =
+          err?.name === 'ContinuousBackupsUnavailableException' ||
+          err?.name === 'TableInUseException' ||
+          msg.includes('Backups are being enabled');
+        if (!retryable || attempt === 6) throw err;
+        const delayMs = 3000 * attempt;
+        console.log(`[RETRY ${attempt}/6] Waiting ${delayMs / 1000}s before enabling PITR on ${tableName}...`);
+        await new Promise((r) => setTimeout(r, delayMs));
+      }
+    }
   }
 }
 

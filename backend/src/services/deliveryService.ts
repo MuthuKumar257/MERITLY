@@ -40,7 +40,11 @@ const ACTIVE_VOLUNTEER_PRIVACY_STATES = new Set([
   'DELIVERED',
 ]);
 
-export function sanitizeTaskForActor(task: DeliveryTaskEntity, actor: AuthenticatedUser): DeliveryTaskEntity {
+export function sanitizeTaskForActor(
+  task: DeliveryTaskEntity,
+  actor: AuthenticatedUser,
+  isOwnerDonorOverride = false,
+): DeliveryTaskEntity {
   const clone: DeliveryTaskEntity = {
     ...task,
     // Never expose internal OTP hashes or ciphertexts in task listings
@@ -55,7 +59,7 @@ export function sanitizeTaskForActor(task: DeliveryTaskEntity, actor: Authentica
   }
 
   const isAdmin = actor.role === 'ADMIN';
-  const isOwnerDonor = actor.role === 'DONOR' && task.pickupAddressRef === actor.userId;
+  const isOwnerDonor = isOwnerDonorOverride || (actor.role === 'DONOR' && task.pickupAddressRef === actor.userId);
   const isActiveAssignedVolunteer =
     actor.role === 'VOLUNTEER' &&
     task.volunteerId === actor.userId &&
@@ -154,6 +158,20 @@ export class DeliveryService {
         ),
         nextCursor: all.nextCursor,
       };
+    } else if (actor.role === 'DONOR') {
+      const donations = await this.repo.listDonations({ donorId: actor.userId, limit: 50 });
+      if (donations.items.length === 0) return { items: [], nextCursor: null };
+      const pages = await Promise.all(
+        donations.items.map((d) => this.repo.listDeliveryTasks({ donationId: d.donationId, limit: params.limit })),
+      );
+      let merged = pages
+        .flatMap((p) => p.items)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      if (params.status) merged = merged.filter((t) => t.status === params.status);
+      return {
+        items: merged.slice(0, params.limit).map((t) => sanitizeTaskForActor(t, actor, true)),
+        nextCursor: null,
+      };
     } else if (actor.role === 'ADMIN') {
       result = await this.repo.listDeliveryTasks({
         status: params.status,
@@ -240,7 +258,7 @@ export class DeliveryService {
     }
     if (actor.role === 'DONOR' && task.sourceType === 'DONOR' && task.donationId) {
       const don = await this.repo.getDonation(task.donationId);
-      if (don && don.donorId === actor.userId) return sanitizeTaskForActor(task, actor);
+      if (don && don.donorId === actor.userId) return sanitizeTaskForActor(task, actor, true);
     }
     if (actor.role === 'VOLUNTEER') {
       if (task.status === 'AVAILABLE' || task.volunteerId === actor.userId) {
@@ -394,6 +412,20 @@ export class DeliveryService {
       }
     }
 
+    if (task.destinationType === 'SHELTER' && task.shelterId) {
+      const shelter = await this.repo.getShelter(task.shelterId);
+      if (shelter) {
+        await this.notifications.notifyUser({
+          userId: shelter.managerId,
+          eventId: `task_claimed_shelter_${taskId}_${versionToMatch}`,
+          type: 'TASK_CLAIMED',
+          title: 'Volunteer assigned to upcoming delivery',
+          message: `${actor.name} claimed delivery of ${task.allocatedQty} ${task.category} for ${shelter.name}.`,
+          metadata: { taskId, volunteerId: actor.userId },
+        });
+      }
+    }
+
     const updated = (await this.repo.getDeliveryTask(taskId))!;
     if (task.sourceType === 'DONOR') {
       return { task: sanitizeTaskForActor(updated, actor), pickupOtpIssuedToDonor: true };
@@ -511,6 +543,30 @@ export class DeliveryService {
         requestId,
         createdAt: now,
       });
+
+      if (task.sourceType === 'DONOR' && task.donationId) {
+        const don = await this.repo.getDonation(task.donationId);
+        if (don) {
+          await this.notifications.notifyUser({
+            userId: don.donorId,
+            eventId: `task_released_${taskId}_${task.version}`,
+            type: 'TASK_RELEASED',
+            title: 'Pickup task reopened for another volunteer',
+            message: `Volunteer released pickup for ${task.allocatedQty} ${task.category}. Task is available again.`,
+          });
+        }
+      } else {
+        const centre = await this.repo.getCollectionCentre(task.centreId);
+        if (centre) {
+          await this.notifications.notifyUser({
+            userId: centre.managerId,
+            eventId: `task_released_ctr_${taskId}_${task.version}`,
+            type: 'TASK_RELEASED',
+            title: 'Centre pickup reopened for volunteers',
+            message: `Volunteer released task ${taskId} (${task.allocatedQty} ${task.category}).`,
+          });
+        }
+      }
 
       return sanitizeTaskForActor((await this.repo.getDeliveryTask(taskId))!, actor);
     }
@@ -651,6 +707,52 @@ export class DeliveryService {
     }
 
     await this.repo.store.transactWrite(txItems);
+
+    if (task.volunteerId) {
+      await this.notifications.notifyUser({
+        userId: task.volunteerId,
+        eventId: `task_admin_cancel_vol_${taskId}`,
+        type: 'TASK_CANCELLED',
+        title: 'Assigned delivery task cancelled',
+        message: `Task ${taskId} (${task.allocatedQty} ${task.category} → ${task.shelterName}) was cancelled: ${reason}`,
+      });
+    }
+    if (task.sourceType === 'DONOR' && task.donationId) {
+      const don = await this.repo.getDonation(task.donationId);
+      if (don) {
+        await this.notifications.notifyUser({
+          userId: don.donorId,
+          eventId: `task_admin_cancel_donor_${taskId}`,
+          type: 'TASK_CANCELLED',
+          title: 'Pickup task cancelled',
+          message: `Pickup task ${taskId} for ${task.allocatedQty} ${task.category} was cancelled: ${reason}`,
+        });
+      }
+    } else {
+      const centre = await this.repo.getCollectionCentre(task.centreId);
+      if (centre) {
+        await this.notifications.notifyUser({
+          userId: centre.managerId,
+          eventId: `task_admin_cancel_ctr_${taskId}`,
+          type: 'TASK_CANCELLED',
+          title: 'Centre delivery task cancelled',
+          message: `Task ${taskId} cancelled and reserved stock returned: ${reason}`,
+        });
+      }
+    }
+    if (task.destinationType === 'SHELTER' && task.shelterId) {
+      const shelter = await this.repo.getShelter(task.shelterId);
+      if (shelter) {
+        await this.notifications.notifyUser({
+          userId: shelter.managerId,
+          eventId: `task_admin_cancel_shl_${taskId}`,
+          type: 'TASK_CANCELLED',
+          title: 'Scheduled shelter delivery cancelled',
+          message: `Task ${taskId} (${task.allocatedQty} ${task.category}) was cancelled: ${reason}`,
+        });
+      }
+    }
+
     return sanitizeTaskForActor((await this.repo.getDeliveryTask(taskId))!, actor);
   }
 
@@ -789,6 +891,7 @@ export class DeliveryService {
 
       const qtyDiff = task.allocatedQty - collectedQty;
       const newResPledged = Math.max(0, donation.reservedPledgedQty - qtyDiff);
+      const nextDonStatus = newResPledged > 0 ? 'ALLOCATED' : 'VERIFIED';
       const txId = `tx_${randomUUID().slice(0, 12)}`;
 
       txItems.push(
@@ -798,13 +901,13 @@ export class DeliveryService {
             table: TABLE_NAMES.DONATIONS,
             key: { donationId: donation.donationId },
             updateExpression:
-              'SET #status = :verified, collectedQty = :cqty, verifiedQuantity = :cqty, reservedPledgedQty = :rp, statusCreatedAt = :sc, updatedAt = :now, version = version + :one',
+              'SET #status = :dstatus, collectedQty = :cqty, verifiedQuantity = :cqty, reservedPledgedQty = :rp, statusCreatedAt = :sc, updatedAt = :now, version = version + :one',
             names: { '#status': 'status' },
             values: {
-              ':verified': 'VERIFIED',
+              ':dstatus': nextDonStatus,
               ':cqty': donation.collectedQty + collectedQty,
               ':rp': newResPledged,
-              ':sc': `VERIFIED#${donation.createdAt}#${donation.donationId}`,
+              ':sc': `${nextDonStatus}#${donation.createdAt}#${donation.donationId}`,
               ':now': nowIso,
               ':one': 1,
             },
@@ -882,6 +985,7 @@ export class DeliveryService {
     } else {
       const inv = await this.repo.getInventory(task.centreId, task.category);
       if (!inv) throw new AppError(500, 'INVENTORY_MISSING', 'Inventory missing');
+      const qtyDiff = task.allocatedQty - collectedQty;
       const txId = `tx_${randomUUID().slice(0, 12)}`;
 
       txItems.push(
@@ -891,12 +995,18 @@ export class DeliveryService {
             table: TABLE_NAMES.INVENTORY,
             key: { centreId: task.centreId, category: task.category },
             updateExpression:
-              'SET reservedQty = reservedQty - :qty, inTransitQty = inTransitQty + :qty, lastUpdatedAt = :now, version = version + :one',
+              'SET availableQty = availableQty + :diff, reservedQty = reservedQty - :origQty, inTransitQty = inTransitQty + :cqty, lastUpdatedAt = :now, version = version + :one',
             condition: {
-              expression: 'reservedQty >= :qty AND version = :invVer',
-              values: { ':qty': task.allocatedQty, ':invVer': inv.version },
+              expression: 'reservedQty >= :origQty AND version = :invVer',
+              values: { ':origQty': task.allocatedQty, ':invVer': inv.version },
             },
-            values: { ':qty': task.allocatedQty, ':now': nowIso, ':one': 1 },
+            values: {
+              ':diff': qtyDiff,
+              ':origQty': task.allocatedQty,
+              ':cqty': collectedQty,
+              ':now': nowIso,
+              ':one': 1,
+            },
           },
         },
         this.repo.buildInventoryTxPut({
@@ -907,9 +1017,9 @@ export class DeliveryService {
           category: task.category,
           txType: 'PICKUP_TRANSIT',
           deltaPledged: 0,
-          deltaAvailable: 0,
+          deltaAvailable: qtyDiff,
           deltaReserved: -task.allocatedQty,
-          deltaInTransit: task.allocatedQty,
+          deltaInTransit: collectedQty,
           deltaDelivered: 0,
           deltaDamaged: 0,
           deltaLost: 0,
@@ -918,9 +1028,42 @@ export class DeliveryService {
           referenceId: taskId,
           actorId: actor.userId,
           idempotencyKey: idempKey,
+          reason: qtyDiff > 0 ? `Centre pickup discrepancy (${collectedQty}/${task.allocatedQty})` : undefined,
           createdAt: nowIso,
         }),
       );
+
+      if (qtyDiff > 0 && task.requirementId) {
+        const req = await this.repo.getRequirement(task.requirementId);
+        if (req) {
+          const newReqReserved = Math.max(0, req.reservedQty - qtyDiff);
+          const newReqOutstanding = Math.max(0, req.requestedQty - req.deliveredQty - newReqReserved);
+          const nextReqStatus = computeRequirementStatus(req.requestedQty, newReqReserved, req.deliveredQty, req.status);
+          txItems.push({
+            kind: 'Update',
+            params: {
+              table: TABLE_NAMES.REQUIREMENTS,
+              key: { requirementId: req.requirementId },
+              updateExpression:
+                'SET reservedQty = :resQty, outstandingQty = :outQty, #status = :status, activeKey = :ak, urgencyRequiredBy = :urb, updatedAt = :now, version = version + :one',
+              condition: {
+                expression: 'version = :reqVer',
+                values: { ':reqVer': req.version },
+              },
+              names: { '#status': 'status' },
+              values: {
+                ':resQty': newReqReserved,
+                ':outQty': newReqOutstanding,
+                ':status': nextReqStatus,
+                ':ak': String(isActiveRequirementStatus(nextReqStatus)),
+                ':urb': `${padUrgency(req.urgency)}#${req.requiredBy}#${req.requirementId}`,
+                ':now': nowIso,
+                ':one': 1,
+              },
+            },
+          });
+        }
+      }
     }
 
     txItems.push(
@@ -979,6 +1122,30 @@ export class DeliveryService {
           type: 'PICKUP_VERIFIED',
           title: 'Items picked up and heading to shelter',
           message: `${collectedQty} ${task.category} picked up by ${task.volunteerName ?? 'volunteer'}. Delivery OTP: ${deliveryOtp}`,
+        });
+      }
+    }
+
+    if (task.sourceType === 'DONOR' && task.donationId) {
+      const don = await this.repo.getDonation(task.donationId);
+      if (don) {
+        await this.notifications.notifyUser({
+          userId: don.donorId,
+          eventId: `pickup_verified_donor_${taskId}`,
+          type: 'PICKUP_VERIFIED',
+          title: 'Pickup confirmed',
+          message: `${collectedQty} ${task.category} collected from your doorstep and now in transit to ${task.shelterName}.`,
+        });
+      }
+    } else {
+      const srcCentre = await this.repo.getCollectionCentre(task.centreId);
+      if (srcCentre) {
+        await this.notifications.notifyUser({
+          userId: srcCentre.managerId,
+          eventId: `pickup_verified_src_${taskId}`,
+          type: 'PICKUP_VERIFIED',
+          title: 'Centre stock dispatched for delivery',
+          message: `${collectedQty} ${task.category} moved from reserved to in-transit toward ${task.shelterName}.`,
         });
       }
     }
@@ -1321,7 +1488,19 @@ export class DeliveryService {
     if (task.sourceType === 'DONOR' && task.donationId) {
       const don = await this.repo.getDonation(task.donationId);
       if (don) {
-        const donStatus = isCentreDestination ? 'VERIFIED' : 'DELIVERED';
+        const siblingTasks = await this.repo.listDeliveryTasks({ donationId: don.donationId, limit: 50 });
+        const hasOtherOpenTasks = siblingTasks.items.some(
+          (t) =>
+            t.taskId !== taskId &&
+            ['AVAILABLE', 'CLAIMED', 'PICKUP_SCHEDULED', 'PICKUP_VERIFIED', 'IN_TRANSIT', 'DELIVERED'].includes(
+              t.status,
+            ),
+        );
+        const donStatus = hasOtherOpenTasks
+          ? 'ALLOCATED'
+          : isCentreDestination
+            ? 'VERIFIED'
+            : 'DELIVERED';
         txItems.push({
           kind: 'Update',
           params: {
@@ -1376,6 +1555,17 @@ export class DeliveryService {
             ? 'Your donation arrived at the Collection Centre'
             : 'Your donation reached the shelter!',
           message: `${input.receivedQty} ${task.category} delivered to ${task.shelterName}.`,
+        });
+      }
+    } else {
+      const srcCentre = await this.repo.getCollectionCentre(task.centreId);
+      if (srcCentre) {
+        await this.notifications.notifyUser({
+          userId: srcCentre.managerId,
+          eventId: `centre_delivered_${taskId}`,
+          type: 'DELIVERY_COMPLETED',
+          title: 'Shelter delivery confirmed',
+          message: `${input.receivedQty} ${task.category} from ${srcCentre.name} delivered to ${task.shelterName}.`,
         });
       }
     }
