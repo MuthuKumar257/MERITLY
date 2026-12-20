@@ -1,0 +1,27 @@
+{
+  "name": "blanket-run",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Meritly — Connecting kindness. Delivering warmth. Humanitarian winter essentials logistics platform.",
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:backend": "npm --workspace=backend run dev",
+    "dev:frontend": "npm --workspace=frontend run dev",
+    "build": "npm --workspace=backend run build && npm --workspace=frontend run build",
+    "lint": "npm --workspace=backend run lint && npm --workspace=frontend run lint",
+    "typecheck": "npm --workspace=backend run typecheck && npm --workspace=frontend run typecheck",
+    "test": "npm --workspace=backend run test",
+    "test:e2e": "npm --workspace=frontend run test:e2e",
+    "db:init": "node scripts/create-tables.mjs",
+    "db:cleanup": "node scripts/cleanup-test-data.mjs",
+    "admin:create": "node scripts/create-admin.mjs",
+    "deploy:lambda": "node scripts/deploy-lambda.mjs"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}
